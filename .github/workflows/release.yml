@@ -85,10 +85,11 @@ jobs:
           if grep -F -- '--no-sandbox' "$RUNNER_TEMP"/squashfs-root/*.desktop; then exit 1; fi
           test -c /dev/fuse
           unshare -Ur true
-          xvfb-run -a "$image" --smoke-test | grep -Fx "Snail package verified $VERSION"
+          # The virtual X server has no hardware WebGL. Only render our synthetic smoke fixture.
+          xvfb-run -a "$image" --use-angle=swiftshader --smoke-test | grep -Fx "Snail package verified $VERSION"
           test "$(dpkg-deb -f "$package" Architecture)" = amd64
           sudo apt-get install -y "$package"
-          xvfb-run -a /usr/bin/snail --smoke-test | grep -Fx "Snail package verified $VERSION"
+          xvfb-run -a /usr/bin/snail --use-angle=swiftshader --smoke-test | grep -Fx "Snail package verified $VERSION"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: env.INSTALLERS == 'true'
         with:

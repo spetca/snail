@@ -4,6 +4,11 @@ const root = path.resolve(__dirname, '..')
 const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'snail-desktop-'))
 app.setPath('userData', path.join(dir, 'profile'))
 app.commandLine.appendSwitch('disable-background-networking')
+if (process.platform === 'linux' && process.env.SNAIL_GPU_SOFTWARE === '1') {
+  app.commandLine.appendSwitch('use-angle', 'swiftshader')
+  app.commandLine.appendSwitch('enable-unsafe-swiftshader')
+  app.commandLine.appendSwitch('disable-gpu-compositing')
+}
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
 app.whenReady().then(async () => {
   const { buildSync } = require(path.join(root, 'node_modules/esbuild'))
@@ -71,7 +76,10 @@ app.whenReady().then(async () => {
       if (await js(condition)) return
       await pause(50)
     }
-    throw new Error('Desktop renderer did not reach ' + condition + ': ' + await js('JSON.stringify(window.errors)'))
+    throw new Error('Desktop renderer did not reach ' + condition + ': ' + await js(`JSON.stringify({
+      errors:window.errors, cursors:window.store.getState().cursors, range:window.fftRange,
+      power:document.querySelector('[aria-label="Absolute power trace"] [role="status"]')?.textContent
+    })`))
   }
   await win.loadFile(path.join(dir,'index.html'))
   await waitFor(`document.querySelector('[aria-label="Bottom trace mode"]') && window.store.getState().eventProject !== null`)
@@ -82,10 +90,20 @@ app.whenReady().then(async () => {
   await js(`Array.from(document.querySelectorAll('label')).find(x=>x.textContent.includes('Enable cursors')).querySelector('input').click()`)
   await waitFor(`document.getElementById('root').textContent.includes('Cursor Info') && document.querySelector('[data-spectrogram-overlay]') !== null`)
   assert.deepEqual(await js('window.errors'), [])
-  const rect = await js(`(()=>{const r=document.querySelector('[data-spectrogram-overlay]').getBoundingClientRect(); return {x:r.x,y:r.y,width:r.width,height:r.height}})()`)
-  const event = (type,x,y,extra={}) => win.webContents.sendInputEvent({type,x:Math.round(rect.x+x),y:Math.round(rect.y+y),...extra})
-  event('mouseMove',60,60); event('mouseDown',60,60,{button:'left',clickCount:1}); await pause(35)
-  event('mouseMove',200,140,{button:'left'}); await pause(35); event('mouseUp',200,140,{button:'left',clickCount:1}); await pause(80)
+  // Wait for Chromium to deliver each pointer event, including capture in the hidden window.
+  await js('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))')
+  const rect = await js(`document.querySelector('[data-spectrogram-overlay]').getBoundingClientRect().toJSON()`)
+  const input = win.webContents.debugger
+  input.attach('1.3')
+  const mouse = (type, x, y, buttons) => input.sendCommand('Input.dispatchMouseEvent', {
+    type, x:rect.x+x, y:rect.y+y, button:'left', buttons, clickCount:type === 'mouseMoved' ? 0 : 1
+  })
+  await mouse('mousePressed', 60, 60, 1)
+  await waitFor('window.store.getState().cursors.x1 === 60')
+  await mouse('mouseMoved', 200, 140, 1)
+  await waitFor('window.store.getState().cursors.x2 === 200')
+  await mouse('mouseReleased', 200, 140, 0)
+  input.detach()
   await waitFor('window.fftRange?.start === 60 * 512 && window.fftRange?.length === 140 * 512')
   const selected = await js('window.store.getState().selection')
   assert.equal(selected.sample1,60*512); assert.equal(selected.sample2,200*512)
@@ -244,8 +262,7 @@ app.whenReady().then(async () => {
   assert.equal(await js('window.lastFFTRequest.fftSize'), 1024, 'Power trace must use the detector FFT size')
   assert.equal(await js('window.lastFFTRequest.stride'), 256, 'Power trace must align with the spectrogram time axis')
   await js(`(()=>{const c=document.querySelector('[aria-label="Absolute power trace"] canvas');const r=c.getBoundingClientRect();c.dispatchEvent(new MouseEvent('mousemove',{bubbles:true,clientX:r.left+100,clientY:r.top+50}))})()`)
-  await pause(80)
-  assert.ok(await js(`document.querySelector('[aria-label="Absolute power trace"] [role="status"]').textContent.includes('peak -40.0 dB')`))
+  await waitFor(`document.querySelector('[aria-label="Absolute power trace"] [role="status"]').textContent.includes('peak -40.0 dB')`)
   await js(`(()=>{const c=document.querySelector('[aria-label="Absolute power trace"] canvas');const r=c.getBoundingClientRect();c.dispatchEvent(new MouseEvent('click',{bubbles:true,clientX:r.left+100,clientY:r.top+50}))})()`)
   assert.equal(await js('window.store.getState().detectionConfig.thresholdMode'), 'absolute')
   assert.equal(await js('window.store.getState().detectionConfig.minimumPowerDb'), -45, 'Clicking the midpoint uses the displayed dB scale')
