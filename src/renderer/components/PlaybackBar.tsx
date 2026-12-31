@@ -51,44 +51,15 @@ export function PlaybackBar(): React.ReactElement | null {
     setPlayheadSample(viewStartSample)
   }
 
-  const btnBase: React.CSSProperties = {
-    background: 'var(--bg3)',
-    border: '1px solid var(--border)',
-    color: 'var(--text)',
-    borderRadius: 4,
-    padding: '3px 10px',
-    cursor: 'pointer',
-    fontSize: 13,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 4
-  }
-
-  const activeBtn: React.CSSProperties = {
-    ...btnBase,
-    background: 'var(--accent)',
-    border: '1px solid var(--accent)',
-    color: '#fff'
-  }
-
   return (
-    <div style={{
-      display: 'flex',
-      alignItems: 'center',
-      gap: 10,
-      padding: '4px 12px',
-      borderTop: '1px solid var(--border)',
-      background: 'var(--bg2)',
-      flexShrink: 0,
-      fontSize: 13
-    }}>
+    <div className="playback">
       {/* Transport controls */}
-      <button onClick={handleStop} style={btnBase} title="Stop">
+      <button onClick={handleStop} title="Stop" aria-label="Stop">
         <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor">
           <rect x="1" y="1" width="8" height="8" />
         </svg>
       </button>
-      <button onClick={handlePlayPause} style={isPlaying ? activeBtn : btnBase} title={isPlaying ? 'Pause' : 'Play'}>
+      <button onClick={handlePlayPause} aria-pressed={isPlaying} title={isPlaying ? 'Pause' : 'Play'}>
         {isPlaying ? (
           <svg width="11" height="12" viewBox="0 0 11 12" fill="currentColor">
             <rect x="1" y="1" width="3.5" height="10" />
@@ -101,40 +72,33 @@ export function PlaybackBar(): React.ReactElement | null {
         )}
       </button>
 
-      <div style={{ width: 1, height: 16, background: 'var(--border)' }} />
+      <span className="divider" />
 
       {/* Speed */}
-      <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>Speed</span>
-      <div style={{ display: 'flex', gap: 2 }}>
+      <span className="speed-label">Speed</span>
+      <div className="speeds" role="group" aria-label="Playback speed">
         {SPEED_OPTIONS.map((s) => (
           <button
             key={s}
             onClick={() => setPlaybackSpeed(s)}
-            style={{
-              ...btnBase,
-              padding: '2px 7px',
-              fontSize: 11,
-              ...(playbackSpeed === s ? { background: 'var(--accent)', border: '1px solid var(--accent)', color: '#fff' } : {})
-            }}
+            aria-pressed={playbackSpeed === s}
           >
-            {s === 1 ? '1×' : s < 1 ? `${s}×` : `${s}×`}
+            {s}×
           </button>
         ))}
       </div>
 
-      <div style={{ width: 1, height: 16, background: 'var(--border)' }} />
+      <span className="divider" />
 
       {/* Position */}
-      <span style={{ color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', fontSize: 12, minWidth: 120 }}>
+      <span className="position">
         {formatTime(Math.max(0, elapsed), 1)} / {formatTime(viewDuration, 1)}
       </span>
-
-      <div style={{ flex: 1 }} />
 
       {/* Spectrum toggle */}
       <button
         onClick={() => setShowRealtimeSpectrum(!showRealtimeSpectrum)}
-        style={showRealtimeSpectrum ? activeBtn : btnBase}
+        aria-pressed={showRealtimeSpectrum} className="spectrum-toggle"
         title="Toggle real-time spectrum"
       >
         <svg width="13" height="12" viewBox="0 0 13 12" fill="none" stroke="currentColor" strokeWidth="1.5">

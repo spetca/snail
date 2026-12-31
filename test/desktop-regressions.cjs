@@ -19,7 +19,8 @@ app.whenReady().then(async () => {
     const snapshot = id => ({recordingId:id,project:structuredClone(window.project),progress:window.snailRun});
     window.datasetJob=null;
     window.snailAPI={
-      classifyRegion: async req => { window.lastClassificationRequest=req; return [] },
+      getColorMap: async () => 'plasma-dark',
+      setColorMap: async value => { window.savedColorMap=value },
       getDatasetState: async () => window.datasetJob,
       exportDataset: async request => {
         window.lastDatasetRequest=request;
@@ -47,7 +48,8 @@ app.whenReady().then(async () => {
           'core:sample_start':req.patch.sampleStart,'core:sample_count':req.patch.sampleCount,'core:freq_lower_edge':100000000+req.patch.freqLowerEdge,
           'core:freq_upper_edge':100000000+req.patch.freqUpperEdge,'core:label':req.patch.label}]})};
       },
-      sendFFTUpdate(){window.fftUpdates++},sendConstellationUpdate(){},
+      sendFFTUpdate(range){window.fftUpdates++;window.fftRange=range},sendConstellationUpdate(range){window.iqRange=range},
+      openFFTWindow(){window.fftOpened=true}, openConstellationWindow(){window.iqOpened=true},
       computeFFTTile: async req => { window.lastFFTRequest=req; return new Float32Array(req.fftSize*256).fill(-40) },
       getSamples: async (start,count) => new Float32Array(count*2),
       computeFFT: async ()=>({data:new Float32Array(512),minPower:-120,maxPower:0}) };
@@ -59,12 +61,15 @@ app.whenReady().then(async () => {
       probe={{sampleRate:1000000,totalSamples:2000000,fileSize:16000000,format:'cf32'}}
       onConfirm={(start,count)=>{window.importResult={start,count}}} onCancel={()=>{}}/>);
   `, resolveDir: root, loader: 'tsx' }, bundle: true, write: false, platform: 'browser', format: 'iife', define: { 'process.env.NODE_ENV': '"development"' } }).outputFiles[0].text
-  const css = fs.readFileSync(path.join(root, 'src/renderer/styles/global.css'),'utf8').split('\n').filter(line => !line.startsWith('@import')).join('\n')
-  fs.writeFileSync(path.join(dir,'index.html'), `<html><head><style>${css}</style></head><body><div id="root"></div><script>${bundle.replace(/<\/script/gi,'<\\/script')}</script></body></html>`)
+  const css = require('node:url').pathToFileURL(path.join(root, 'src/renderer/styles/global.css')).href
+  fs.writeFileSync(path.join(dir,'index.html'), `<!doctype html><html><head><link rel="stylesheet" href="${css}"></head><body><div id="root"></div><script>${bundle.replace(/<\/script/gi,'<\\/script')}</script></body></html>`)
   const win = new BrowserWindow({ width: 1400, height: 900, show: false, webPreferences: { offscreen: true, backgroundThrottling: false } })
   const js = script => win.webContents.executeJavaScript(script)
   await win.loadFile(path.join(dir,'index.html')); await pause(400)
-  assert.equal(await js(`getComputedStyle(document.body).backgroundColor`), 'rgb(10, 14, 20)')
+  assert.equal(await js(`getComputedStyle(document.body).backgroundColor`), 'rgb(30, 30, 30)')
+  assert.equal(await js(`(async () => (await document.fonts.load('12px Departure')).length)()`), 1, 'Departure Mono loads offline')
+  assert.match(await js(`getComputedStyle(document.querySelector('button')).fontFamily`), /Departure/)
+  assert.equal(await js(`document.querySelector('[aria-label="Bottom trace mode"] [aria-pressed=true]').textContent`), 'I/Q')
   await js(`Array.from(document.querySelectorAll('label')).find(x=>x.textContent.includes('Enable cursors')).querySelector('input').click()`)
   await pause(150)
   assert.equal(await js(`document.getElementById('root').textContent.includes('Cursor Info')`), true)
@@ -93,6 +98,14 @@ app.whenReady().then(async () => {
     assert.equal(await js(`document.getElementById('root').textContent.includes('graphics context was lost')`), false)
   }
   const clickText = async text => { await js(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent===${JSON.stringify(text)}).click()`); await pause(120) }
+  await js('window.store.getState().setCursorsEnabled(false)')
+  await pause(80)
+  await clickText('FFT')
+  await clickText('IQ')
+  assert.equal(await js('window.fftOpened && window.iqOpened && window.store.getState().cursors.enabled'), true)
+  assert.deepEqual(await js('window.fftRange'), await js('window.iqRange'))
+  assert.equal(await js('window.fftRange.start'), selected.sample1)
+  assert.equal(await js('window.fftRange.length'), selected.sample2 - selected.sample1)
   await clickText('Detect & label')
   const draftValue = label => js(`document.querySelector('[aria-label="'+${JSON.stringify(label)}+'"]').value`)
   const beginTyping = async label => { await js(`(()=>{const el=document.querySelector('[aria-label="'+${JSON.stringify(label)}+'"]');el.focus();el.select()})()`) }
@@ -114,6 +127,12 @@ app.whenReady().then(async () => {
   assert.equal(await js('window.store.getState().sampleRate'), 1000000)
   await clickText('Find transmissions')
   assert.equal(await js('window.lastDetectionRequest.config.minimumPowerDb'), -100)
+  assert.equal(await js('window.lastDetectionRequest.config.bandwidthMode'), 'occupied')
+  await js(`(()=>{const input=document.querySelector('[aria-label="Bandwidth measurement"]');input.value='threshold';input.dispatchEvent(new Event('change',{bubbles:true}))})()`)
+  await pause(80)
+  assert.equal(await js('window.store.getState().detectionConfig.bandwidthMode'), 'threshold')
+  await js(`(()=>{const input=document.querySelector('[aria-label="Bandwidth measurement"]');input.value='occupied';input.dispatchEvent(new Event('change',{bubbles:true}))})()`)
+  await pause(80)
   assert.equal(await js(`document.querySelector('[aria-label="Review candidate 1"]')!==null`), true)
   const setNumber = async (label, value) => {
     await js(`(()=>{const input=document.querySelector('[aria-label="'+${JSON.stringify(label)}+'"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(value)});input.dispatchEvent(new Event('input',{bubbles:true}))})()`)
@@ -136,6 +155,15 @@ app.whenReady().then(async () => {
   await js(`document.querySelector('[aria-label="Review candidate 1"]').click()`); await pause(100)
   assert.equal(await js('window.store.getState().selection.sample1'), 10000)
   assert.equal(await js('window.store.getState().selection.frequency1'), 30000)
+  await setNumber('Max bandwidth (kHz)', '19')
+  assert.equal(await js(`document.querySelector('[aria-label="Cursor size comparison"]').textContent.includes('bandwidth exceeds the 19.000 kHz maximum')`), true)
+  await setNumber('Min pulse width (ms)', '300')
+  assert.equal(await js(`document.querySelector('[aria-label="Cursor size comparison"]').textContent.includes('width is below the 300.00 ms minimum')`), true)
+  await clickText('Clear size limits')
+  assert.equal(await js(`document.querySelector('[aria-label="Cursor size comparison"] [role="alert"]') === null`), true)
+  assert.equal(await draftValue('Min pulse width (ms)'), '')
+  assert.equal(await draftValue('Max bandwidth (kHz)'), '')
+  assert.equal(await js(`document.querySelector('[aria-label="Review candidate 1"]')!==null`), true)
   await js(`(()=>{const input=document.querySelector('[aria-label="Event label"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'test beacon');input.dispatchEvent(new Event('input',{bubbles:true}))})()`)
   await pause(100)
   assert.equal(await js(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Accept label').disabled`), false)
@@ -190,12 +218,7 @@ app.whenReady().then(async () => {
   await js(`document.querySelector('[aria-label="Close detection panel"]').click()`)
   await pause(100)
   assert.equal(await highlightPixels(), 0, 'Closing review hides unapproved proposals')
-  await js(`window.store.setState({classifierLoaded:true,classifierLabels:['test']})`)
-  await pause(80)
-  await clickText('Classify Current View')
-  assert.equal(await js('window.lastClassificationRequest.startSample'), 500000)
-  assert.equal(await js('window.lastClassificationRequest.sampleCount'), await js('Math.min(2000000,Math.ceil(500000+window.store.getState().viewWidth*256))-500000'))
-  assert.equal(await js('window.lastClassificationRequest.frameSize'), undefined, 'Use the loaded model frame size')
+  assert.doesNotMatch(await js('document.body.innerText'), /Classifier|Extract Features|Load Existing Model/)
   await js(`window.store.setState({detectionConfig:{...window.store.getState().detectionConfig,fftSize:1024}})`)
   await clickText('Absolute power')
   await pause(200)
@@ -225,5 +248,5 @@ app.whenReady().then(async () => {
   await clickText('Load Selection')
   assert.deepEqual(await js('window.importResult'), {start:125000,count:125000})
   console.log('PASS: Electron cursor toggle, rectangle drag, wheel zoom, resize, WebGL loss/recovery, detection review/acceptance, dataset export controls, width/bandwidth filters, queue reset, current-view ROI and canvas highlights, file switch, numeric keyboard entry and import validation.')
-  win.destroy(); fs.rmSync(dir, { recursive: true, force: true }); app.exit(0)
+  win.destroy(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); app.exit(0)
 }).catch(error => { console.error(error); console.error('Smoke artifacts:', dir); app.exit(1) })

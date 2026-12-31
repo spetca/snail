@@ -1,12 +1,17 @@
+import type { ColorMapType } from '../shared/settings'
 import type { OpenOptions } from '../shared/sample-formats'
 import type { DatasetRequest, DatasetJob } from '../shared/dataset'
 import type { DetectionState, StartDetectionRequest, ReviewProposalRequest, ReviewProposalResult } from '../shared/detection'
 import type { AnnotationFrequencyMode } from '../shared/sigmf'
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { IPC } from '../shared/ipc-channels'
-import type { SampleFormat, SigMFAnnotation, FileInfo, FFTTileRequest, ExportConfig, CorrelateRequest, FFTConfigRequest, FFTResult, ClassificationResult, ProbeResult, PulseRecord, PulseFindRequest, AnalysisSelection } from '../shared/sample-formats'
+import type { SampleFormat, SigMFAnnotation, FileInfo, FFTTileRequest, ExportConfig, CorrelateRequest, FFTConfigRequest, FFTResult, ProbeResult, PulseRecord, PulseFindRequest, AnalysisSelection } from '../shared/sample-formats'
 
 export interface SnailAPI {
+  readonly sandboxed: boolean
+  getColorMap: () => Promise<ColorMapType>
+  onColorMapChanged: (callback: (colorMap: ColorMapType) => void) => () => void
+  setColorMap: (colorMap: ColorMapType) => Promise<void>
   exportDataset: (request: DatasetRequest) => Promise<DatasetJob | null>
   getDatasetState: (recordingId: string) => Promise<DatasetJob | null>
   cancelDataset: (recordingId: string, jobId: string) => Promise<void>
@@ -16,6 +21,7 @@ export interface SnailAPI {
   resetDetection: (recordingId: string, expectedRevision: number) => Promise<DetectionState>
   reviewProposal: (request: ReviewProposalRequest) => Promise<ReviewProposalResult>
   probeFile: (path: string) => Promise<ProbeResult>
+  selectMetadata: (recordingId: string, action: 'choose' | 'original') => Promise<FileInfo | null>
   openFile: (path: string, format?: SampleFormat, opts?: OpenOptions) => Promise<FileInfo>
   getSamples: (start: number, length: number, stride: number | undefined, recordingId: string) => Promise<Float32Array>
   readFFTTile: (req: FFTTileRequest) => Promise<Float32Array>
@@ -34,16 +40,18 @@ export interface SnailAPI {
   openConstellationWindow: () => void
   onConstellationUpdate: (callback: (data: AnalysisSelection | null) => void) => () => void
   sendConstellationUpdate: (data: AnalysisSelection | null) => void
-  extractFeatures: (req: { recordingId: string; startSample: number; sampleCount: number; frameSize?: number }) => Promise<{ features: Float32Array; frameCount: number }>
-  exportFeatures: (data: { recordingId: string; features: Float32Array; labels: string[]; frameSize: number; appendToPath?: string }) => Promise<{ success: boolean; canceled?: boolean; path?: string; appended?: boolean; totalFrames?: number; classBreakdown?: Record<string, number> }>
-  loadClassifier: (modelPath: string) => Promise<{ success: boolean; labels?: string[]; error?: string }>
-  classifyRegion: (req: { recordingId: string; startSample: number; sampleCount: number; frameSize?: number }) => Promise<ClassificationResult[]>
-  showOpenJsonDialog: () => Promise<string | null>
-  trainClassifier: (featuresPath: string) => Promise<{ success: boolean; modelPath?: string; error?: string }>
   findPulses: (req: PulseFindRequest) => Promise<PulseRecord[]>
 }
 
 const api: SnailAPI = {
+  sandboxed: process.sandboxed === true,
+  getColorMap: () => ipcRenderer.invoke(IPC.GET_COLOR_MAP),
+  onColorMapChanged: callback => {
+    const subscription = (_event: Electron.IpcRendererEvent, value: ColorMapType) => callback(value)
+    ipcRenderer.on(IPC.COLOR_MAP_CHANGED, subscription)
+    return () => ipcRenderer.removeListener(IPC.COLOR_MAP_CHANGED, subscription)
+  },
+  setColorMap: colorMap => ipcRenderer.invoke(IPC.SET_COLOR_MAP, colorMap),
   exportDataset: request => ipcRenderer.invoke(IPC.EXPORT_DATASET, request),
   getDatasetState: recordingId => ipcRenderer.invoke(IPC.DATASET_STATE, recordingId),
   cancelDataset: (recordingId, jobId) => ipcRenderer.invoke(IPC.CANCEL_DATASET, recordingId, jobId),
@@ -53,6 +61,7 @@ const api: SnailAPI = {
   resetDetection: (recordingId, expectedRevision) => ipcRenderer.invoke(IPC.RESET_DETECTION, recordingId, expectedRevision),
   reviewProposal: request => ipcRenderer.invoke(IPC.REVIEW_PROPOSAL, request),
   probeFile: (path) => ipcRenderer.invoke(IPC.PROBE_FILE, path),
+  selectMetadata: (recordingId, action) => ipcRenderer.invoke(IPC.SELECT_METADATA, recordingId, action),
   openFile: (path, format, opts) => ipcRenderer.invoke(IPC.OPEN_FILE, path, format, opts),
   getSamples: (start, length, stride, recordingId) => ipcRenderer.invoke(IPC.GET_SAMPLES, start, length, stride, recordingId),
   readFFTTile: req => ipcRenderer.invoke(IPC.READ_FFT_TILE, req),
@@ -79,12 +88,6 @@ const api: SnailAPI = {
     return () => ipcRenderer.removeListener(IPC.CONSTELLATION_WINDOW_UPDATE, subscription)
   },
   sendConstellationUpdate: (data: AnalysisSelection | null) => ipcRenderer.send(IPC.CONSTELLATION_WINDOW_UPDATE, data),
-  extractFeatures: (req) => ipcRenderer.invoke(IPC.EXTRACT_FEATURES, req),
-  exportFeatures: (data) => ipcRenderer.invoke(IPC.EXPORT_FEATURES, data),
-  loadClassifier: (modelPath) => ipcRenderer.invoke(IPC.LOAD_CLASSIFIER, modelPath),
-  classifyRegion: (req) => ipcRenderer.invoke(IPC.CLASSIFY_REGION, req),
-  showOpenJsonDialog: () => ipcRenderer.invoke(IPC.SHOW_OPEN_JSON_DIALOG),
-  trainClassifier: (featuresPath) => ipcRenderer.invoke(IPC.TRAIN_CLASSIFIER, featuresPath),
   findPulses: (req) => ipcRenderer.invoke(IPC.FIND_PULSES, req)
 }
 

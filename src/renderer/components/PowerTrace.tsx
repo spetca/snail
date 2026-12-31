@@ -1,3 +1,4 @@
+import { plotTheme } from '../styles/theme'
 import { fftTile } from '../dsp/fft-tiles'
 import { TileScheduler } from '../webgl/TileScheduler'
 import React, { useEffect, useRef, useState } from 'react'
@@ -93,23 +94,24 @@ export function PowerTrace({ width, height }: { width: number; height: number })
     canvas.width = Math.round(width * dpr); canvas.height = height * dpr
     const ctx = canvas.getContext('2d')
     if (!ctx) return
+    const plot = plotTheme()
     ctx.scale(dpr, dpr)
-    ctx.fillStyle = '#0a0e14'; ctx.fillRect(0, 0, width, height)
+    ctx.fillStyle = plot.canvas; ctx.fillRect(0, 0, width, height)
     const toY = (value: number) => 8 + (topDb - value) / (topDb - bottomDb) * (height - 16)
-    ctx.font = '10px monospace'
+    ctx.font = plot.font
     for (let i = 0; i <= 4; ++i) {
       const value = topDb - i * (topDb - bottomDb) / 4, y = toY(value)
-      ctx.strokeStyle = '#26313e'; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(width, y); ctx.stroke()
-      ctx.fillStyle = '#a2adbb'; ctx.fillText(`${value.toFixed(0)} dB`, 4, y - 2)
+      ctx.strokeStyle = plot.grid; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(width, y); ctx.stroke()
+      ctx.fillStyle = plot.muted; ctx.fillText(`${value.toFixed(0)} dB`, 4, Math.max(10, y - 2))
     }
     const line = (color: string, value: (p: PowerPoint) => number, dashed = false) => {
       ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.setLineDash(dashed ? [5, 3] : []); ctx.beginPath()
       points.forEach((point, x) => x ? ctx.lineTo(x, toY(value(point))) : ctx.moveTo(x, toY(value(point))))
       ctx.stroke(); ctx.setLineDash([])
     }
-    line('#718096', p => p.noise)
-    line('#00d4aa', p => p.peak)
-    line('#ffb454', p => thresholdFor(p), true)
+    line(plot.muted, p => p.noise)
+    line(plot.accent, p => p.peak)
+    line(plot.signal, p => thresholdFor(p), true)
     if (hover) {
       ctx.strokeStyle = '#ffffff66'; ctx.beginPath()
       ctx.moveTo(hover.x, 0); ctx.lineTo(hover.x, height)
@@ -118,9 +120,9 @@ export function PowerTrace({ width, height }: { width: number; height: number })
   }, [points, width, height, topDb, bottomDb, absolute, config.minimumPowerDb, config.thresholdDb, hover])
 
   const point = hover ? points[Math.floor(hover.x)] : undefined
-  return <div aria-label="Absolute power trace">
-    <div style={{ fontSize: 10, padding: '2px 6px', color: 'var(--text-muted)' }}>
-      <span style={{ color: '#00d4aa' }}>Peak bin</span> · <span>Noise</span> · <span style={{ color: '#ffb454' }}>{absolute ? `Threshold ${config.minimumPowerDb.toFixed(1)} dB` : `Threshold +${config.thresholdDb} dB`}</span> · FFT {n}
+  return <div aria-label="Absolute power trace" style={{ fontSize: 11, lineHeight: '16px' }}>
+    <div style={{ padding: '2px 6px', color: 'var(--text-muted)' }}>
+      <span style={{ color: 'var(--accent)' }}>Peak bin</span> · <span>Noise</span> · <span style={{ color: 'var(--signal)' }}>{absolute ? `Threshold ${config.minimumPowerDb.toFixed(1)} dB` : `Threshold +${config.thresholdDb} dB`}</span> · FFT {n}
       <span title="Native Hann FFT bin power, matching the detector. Not calibrated dBm. One FFT window per screen column; zoom in to inspect short bursts."> · sampled dB ⓘ</span>
     </div>
     <canvas aria-label="Power over time; click to set absolute detection threshold" ref={canvasRef}
@@ -132,7 +134,7 @@ export function PowerTrace({ width, height }: { width: number; height: number })
         const value = powerAtY(e.clientY - e.currentTarget.getBoundingClientRect().top)
         useStore.setState({ detectionConfig: { ...config, thresholdMode: 'absolute', minimumPowerDb: Math.max(-200, Math.min(0, Math.round(value * 10) / 10)) } })
       }} />
-    <div role="status" style={{ minHeight: 16, fontSize: 10, padding: '2px 6px', color: error ? 'var(--error)' : 'var(--text-muted)' }}>
+    <div role="status" style={{ minHeight: 16, padding: '2px 6px', color: error ? 'var(--error)' : 'var(--text-muted)' }}>
       {error ?? (loading ? 'Loading power…' : point && hover
         ? `${formatTimeValue((scrollOffset + Math.floor(hover.x) * stride) / (fileInfo?.sampleRate ?? 1))} · peak ${point.peak.toFixed(1)} dB · noise ${point.noise.toFixed(1)} dB · click to set ${Math.max(-200, Math.min(0, powerAtY(hover.y))).toFixed(1)} dB`
         : 'Visible frequency band · click a power level to set the absolute detection threshold.')}

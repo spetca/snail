@@ -1,3 +1,7 @@
+import { useAnalysisColorMap } from '../hooks/useAnalysisColorMap'
+import { ColorRamp } from './Settings'
+import { powerGradient, plotColors } from '../webgl/ColorMap'
+import { plotTheme } from '../styles/theme'
 import { NumericInput } from './NumericInput'
 import type { AnalysisSelection } from '../../shared/sample-formats'
 import { tsfft } from '../utils/fft'
@@ -8,6 +12,7 @@ type DecimateMode = 'factor' | 'rate' | 'selection'
 type AnalysisMode = 'time' | 'ofdm'
 
 export function ConstellationWindow(): React.ReactElement | null {
+    const colorMap = useAnalysisColorMap()
     const sampleRate = useStore((s) => s.sampleRate)
     const [cursorRange, setCursorRange] = useState<AnalysisSelection | null>(null)
     const [rawData, setRawData] = useState<Float32Array | null>(null)
@@ -206,16 +211,17 @@ export function ConstellationWindow(): React.ReactElement | null {
         const size = Math.min(canvas.clientWidth, canvas.clientHeight)
         canvas.width = size * dpr
         canvas.height = size * dpr
+        const plot = plotTheme()
         ctx.scale(dpr, dpr)
 
         ctx.clearRect(0, 0, size, size)
-        ctx.fillStyle = '#10141b'
+        ctx.fillStyle = plot.canvas
         ctx.fillRect(0, 0, size, size)
 
         const plotSize = size - MARGIN * 2
         const center = size / 2
 
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)'
+        ctx.strokeStyle = plot.border
         ctx.lineWidth = 1
         ctx.setLineDash([2, 4])
         ctx.beginPath()
@@ -231,22 +237,31 @@ export function ConstellationWindow(): React.ReactElement | null {
         maxAmp *= 1.1
 
         const scale = (plotSize / 2) / maxAmp
-        ctx.strokeStyle = analysisMode === 'time' ? '#00f7c2' : '#4dabf7'
-        ctx.lineWidth = 1
-
-        const markSize = analysisMode === 'time' ? 2.5 : 3
-        for (let i = 0; i < processedData.length / 2; i++) {
-            const x = center + processedData[i * 2] * scale
-            const y = center - processedData[i * 2 + 1] * scale
-            ctx.beginPath()
-            ctx.moveTo(x - markSize, y - markSize); ctx.lineTo(x + markSize, y + markSize)
-            ctx.moveTo(x + markSize, y - markSize); ctx.lineTo(x - markSize, y + markSize)
-            ctx.stroke()
+        // Accumulate hits in small display cells. Log scaling keeps isolated samples visible.
+        const step = 2
+        const side = Math.ceil(size / step)
+        const hits = new Uint32Array(side * side)
+        let peak = 1
+        for (let i = 0; i < processedData.length; i += 2) {
+            const x = Math.floor((center + processedData[i] * scale) / step)
+            const y = Math.floor((center - processedData[i + 1] * scale) / step)
+            peak = Math.max(peak, ++hits[y * side + x])
         }
-    }, [processedData, analysisMode])
+        const colors = plotColors(colorMap)
+        const intensity = 175 / Math.log1p(peak)
+        for (let i = 0; i < hits.length; i++) {
+            if (!hits[i]) continue
+            ctx.fillStyle = colors[80 + Math.round(Math.log1p(hits[i]) * intensity)]
+            ctx.fillRect((i % side) * step, Math.floor(i / side) * step, step, step)
+        }
+    }, [processedData, colorMap])
 
     useEffect(() => {
-        drawPlot()
+        const canvas = canvasRef.current
+        if (!canvas) return
+        const observer = new ResizeObserver(drawPlot)
+        observer.observe(canvas)
+        return () => observer.disconnect()
     }, [drawPlot])
 
     // Draw Mini FFT
@@ -257,6 +272,7 @@ export function ConstellationWindow(): React.ReactElement | null {
         if (!ctx) return
 
         ctx.clearRect(0, 0, canvas.width, canvas.height)
+        const plot = plotTheme()
         const spectrum = ofdmAnalysis.spectrum
         const n = spectrum.length
 
@@ -268,7 +284,7 @@ export function ConstellationWindow(): React.ReactElement | null {
         const range = Math.max(20, max - min)
         const floor = max - range
 
-        ctx.strokeStyle = '#4dabf7'
+        ctx.strokeStyle = powerGradient(ctx, colorMap, 0, canvas.height)
         ctx.beginPath()
         for (let i = 0; i < canvas.width; i++) {
             const idx = Math.floor(i * n / canvas.width)
@@ -281,28 +297,28 @@ export function ConstellationWindow(): React.ReactElement | null {
 
         const binIdx = (ofdmAnalysis.lockedBin + n / 2) % n
         const binX = binIdx * canvas.width / n
-        ctx.strokeStyle = '#ff922b'
+        ctx.strokeStyle = plot.signal
         ctx.beginPath()
         ctx.moveTo(binX, 0); ctx.lineTo(binX, canvas.height)
         ctx.stroke()
-    }, [ofdmAnalysis])
+    }, [ofdmAnalysis, colorMap])
 
     const cfoCoarseLimit = fs * 0.1
     const cfoFineLimit = fs * 0.001
 
     return (
-        <div style={containerStyle}>
-            <div style={headerStyle}>
+        <div className="analysis-window">
+            <div className="analysis-header">
                 <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-                    <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Constellation</h3>
-                    <div style={modeToggleStyle}>
+                    <h3>Constellation</h3>
+                    <div className="button-group">
                         <button
                             onClick={() => setAnalysisMode('time')}
-                            style={analysisMode === 'time' ? activeModeStyle : inactiveModeStyle}
+                            aria-pressed={analysisMode === 'time'}
                         >Time</button>
                         <button
                             onClick={() => setAnalysisMode('ofdm')}
-                            style={analysisMode === 'ofdm' ? activeModeStyle : inactiveModeStyle}
+                            aria-pressed={analysisMode === 'ofdm'}
                         >OFDM</button>
                     </div>
                 </div>
@@ -313,15 +329,15 @@ export function ConstellationWindow(): React.ReactElement | null {
                 )}
             </div>
 
-            <div style={bodyStyle}>
-                <div style={plotContainerStyle}>
-                    <canvas ref={canvasRef} style={{ width: '100%', height: '100%', maxWidth: 800, maxHeight: 800 }} />
+            <div className="analysis-body">
+                <div className="analysis-plot constellation">
+                    <canvas ref={canvasRef} aria-label="IQ constellation colored by sample density" />
                 </div>
 
-                <div style={sidebarStyle}>
+                <div className="analysis-sidebar">
                     {/* CFO Section */}
-                    <div style={sidebarSectionStyle}>
-                        <label style={labelStyle}>Coarse CFO (Hz)</label>
+                    <div className="analysis-field">
+                        <label className="analysis-label">Coarse CFO (Hz)</label>
                         <input
                             type="range"
                             min={-cfoCoarseLimit}
@@ -336,11 +352,11 @@ export function ConstellationWindow(): React.ReactElement | null {
                         />
                         <NumericInput aria-label="Coarse CFO (Hz)" commitOnBlur
                             value={cfoCoarse} onValueChange={setCfoCoarse}
-                            min={-cfoCoarseLimit} max={cfoCoarseLimit} style={inputStyle} />
+                            min={-cfoCoarseLimit} max={cfoCoarseLimit} />
                     </div>
 
-                    <div style={sidebarSectionStyle}>
-                        <label style={labelStyle}>Fine CFO (Hz)</label>
+                    <div className="analysis-field">
+                        <label className="analysis-label">Fine CFO (Hz)</label>
                         <input
                             type="range"
                             min={-cfoFineLimit}
@@ -355,64 +371,64 @@ export function ConstellationWindow(): React.ReactElement | null {
                         />
                         <NumericInput aria-label="Fine CFO (Hz)" commitOnBlur
                             value={cfoFine} onValueChange={setCfoFine}
-                            min={-cfoFineLimit} max={cfoFineLimit} style={inputStyle} />
+                            min={-cfoFineLimit} max={cfoFineLimit} />
                     </div>
 
-                    <div style={sidebarSectionStyle}>
-                        <div style={valDisplayStyle}>
-                            <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>Total CFO</div>
+                    <div className="analysis-field">
+                        <div className="cfo-readout">
+                            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Total CFO</div>
                             {totalCfo.toFixed(2)} Hz
                         </div>
                         <button onClick={() => {
                             setCfoCoarse(0); setCfoFine(0);
-                        }} style={smallBtnStyle}>Reset Offset</button>
+                        }}>Reset Offset</button>
                     </div>
 
                     <hr style={{ border: 'none', borderTop: '1px solid var(--border)', margin: '8px 0' }} />
 
                     {/* Decimation Section (Now always visible) */}
-                    <div style={sidebarSectionStyle}>
-                        <label style={labelStyle}>Decimation</label>
-                        <div style={modeToggleStyle}>
-                            <button onClick={() => setDecimateMode('factor')} style={decimateMode === 'factor' ? activeModeStyle : inactiveModeStyle}>Factor</button>
-                            <button onClick={() => setDecimateMode('rate')} style={decimateMode === 'rate' ? activeModeStyle : inactiveModeStyle}>Rate</button>
-                            <button onClick={() => setDecimateMode('selection')} style={decimateMode === 'selection' ? activeModeStyle : inactiveModeStyle}>Symbol</button>
+                    <div className="analysis-field">
+                        <label className="analysis-label">Decimation</label>
+                        <div className="button-group">
+                            <button onClick={() => setDecimateMode('factor')} aria-pressed={decimateMode === 'factor'}>Factor</button>
+                            <button onClick={() => setDecimateMode('rate')} aria-pressed={decimateMode === 'rate'}>Rate</button>
+                            <button onClick={() => setDecimateMode('selection')} aria-pressed={decimateMode === 'selection'}>Symbol</button>
                         </div>
                         {decimateMode === 'factor' && (
-                            <select value={decimateFactor} onChange={(e) => setDecimateFactor(Number(e.target.value))} style={inputStyle}>
+                            <select value={decimateFactor} onChange={(e) => setDecimateFactor(Number(e.target.value))}>
                                 {[1, 2, 4, 8, 16, 32, 64, 128].map(opt => <option key={opt} value={opt}>{opt}x</option>)}
                             </select>
                         )}
                         {decimateMode === 'rate' && (
-                            <NumericInput aria-label="Target sample rate (Hz)" positive commitOnBlur value={targetRate} onValueChange={setTargetRate} style={inputStyle} placeholder="3.84e6" />
+                            <NumericInput aria-label="Target sample rate (Hz)" positive commitOnBlur value={targetRate} onValueChange={setTargetRate} placeholder="3.84e6" />
                         )}
                         {decimateMode === 'selection' && (
-                            <div style={{ fontSize: 11, color: 'var(--text-muted)', textAlign: 'center', background: 'var(--bg3)', padding: 6, borderRadius: 4 }}>
+                            <div style={{ fontSize: 11, color: 'var(--text-muted)', textAlign: 'center', background: 'var(--raised)', padding: 6, borderRadius: 4 }}>
                                 Match selection to Nfft
                             </div>
                         )}
-                        <div style={{ fontSize: 10, color: 'var(--text-dim)', textAlign: 'right', marginTop: 2 }}>
+                        <div style={{ fontSize: 11, color: 'var(--text-dim)', textAlign: 'right', marginTop: 2 }}>
                             Factor: {decimateFactor}x
                         </div>
                     </div>
 
                     {analysisMode === 'ofdm' && (
-                        <div style={sidebarSectionStyle}>
-                            <label style={labelStyle}>OFDM Parameters</label>
+                        <div className="analysis-field">
+                            <label className="analysis-label">OFDM Parameters</label>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                                 <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>FFT Size</span>
                                 <select
                                     value={ofdmFftSize}
                                     onChange={(e) => setOfdmFftSize(Number(e.target.value))}
-                                    style={{ ...inputStyle, width: 80 }}
+                                    style={{ width: 80 }}
                                 >
                                     {[64, 128, 256, 512, 1024, 2048, 4096].map(s => <option key={s} value={s}>{s}</option>)}
                                 </select>
                             </div>
 
-                            <label style={{ ...labelStyle, marginTop: 12 }}>Pick Subcarrier</label>
+                            <label className="analysis-label" style={{ marginTop: 12 }}>Pick Subcarrier</label>
                             <div
-                                style={{ position: 'relative', width: '100%', height: 60, background: 'var(--bg3)', borderRadius: 4, cursor: 'crosshair' }}
+                                style={{ position: 'relative', width: '100%', height: 60, background: 'var(--raised)', borderRadius: 4, cursor: 'crosshair' }}
                                 onClick={(e) => {
                                     const rect = e.currentTarget.getBoundingClientRect()
                                     const x = e.clientX - rect.left
@@ -425,18 +441,20 @@ export function ConstellationWindow(): React.ReactElement | null {
                                 <canvas ref={miniFftRef} width={200} height={60} style={{ width: '100%', height: '100%' }} />
                             </div>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
-                                <span style={{ fontSize: 11, color: '#ff922b', fontWeight: 600 }}>Bin: {ofdmAnalysis?.lockedBin}</span>
+                                <span style={{ fontSize: 11, color: 'var(--signal)', fontWeight: 600 }}>Bin: {ofdmAnalysis?.lockedBin}</span>
                                 <button
                                     onClick={() => setAutoPick(true)}
-                                    style={{ ...smallBtnStyle, background: autoPick ? 'var(--accent)' : 'var(--bg3)', color: autoPick ? 'var(--bg0)' : 'var(--text)' }}
+                                    aria-pressed={autoPick}
                                 >{autoPick ? 'Locked Peak' : 'Unlock'}</button>
                             </div>
                         </div>
                     )}
 
-                    <div style={{ ...sidebarSectionStyle, marginTop: 'auto' }}>
-                        <div style={infoRowStyle}>
-                            <span>Points:</span>
+                    <div className="analysis-field analysis-stats">
+                        <div className="info-row"><span>Sample density</span><span>Low → high</span></div>
+                        <ColorRamp colorMap={colorMap} start={80} />
+                        <div className="info-row">
+                            <span>Points</span>
                             <span>{processedData ? (processedData.length / 2).toLocaleString() : 0}</span>
                         </div>
                     </div>
@@ -444,40 +462,4 @@ export function ConstellationWindow(): React.ReactElement | null {
             </div>
         </div>
     )
-}
-
-
-const containerStyle: React.CSSProperties = {
-    width: '100vw', height: '100vh', background: 'var(--bg1)', display: 'flex', flexDirection: 'column', overflow: 'hidden'
-}
-const headerStyle: React.CSSProperties = {
-    padding: '12px 20px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'var(--bg2)'
-}
-const bodyStyle: React.CSSProperties = { flex: 1, display: 'flex', overflow: 'hidden' }
-const plotContainerStyle: React.CSSProperties = {
-    flex: 1, background: '#0a0e14', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20
-}
-const sidebarStyle: React.CSSProperties = {
-    width: 240, background: 'var(--bg2)', borderLeft: '1px solid var(--border)', padding: 16, display: 'flex', flexDirection: 'column', gap: 16, overflowY: 'auto'
-}
-const sidebarSectionStyle: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 6 }
-const labelStyle: React.CSSProperties = {
-    fontSize: 10, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em'
-}
-const inputStyle: React.CSSProperties = {
-    width: '100%', background: 'var(--bg3)', border: '1px solid var(--border)', color: 'var(--text)', padding: '6px 8px', borderRadius: 4, outline: 'none', fontFamily: 'var(--font-mono)', fontSize: 12, textAlign: 'center'
-}
-const modeToggleStyle: React.CSSProperties = { display: 'flex', background: 'var(--bg3)', borderRadius: 4, padding: 2, gap: 2 }
-const activeModeStyle: React.CSSProperties = {
-    flex: 1, background: 'var(--accent)', color: 'var(--bg0)', border: 'none', borderRadius: 3, fontSize: 10, fontWeight: 700, padding: '4px 0', cursor: 'pointer'
-}
-const inactiveModeStyle: React.CSSProperties = {
-    flex: 1, background: 'transparent', color: 'var(--text-muted)', border: 'none', borderRadius: 3, fontSize: 10, padding: '4px 0', cursor: 'pointer'
-}
-const infoRowStyle: React.CSSProperties = { display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--text-muted)' }
-const valDisplayStyle: React.CSSProperties = {
-    fontSize: 14, fontFamily: 'var(--font-mono)', textAlign: 'center', background: 'rgba(0, 247, 194, 0.05)', padding: '8px', borderRadius: 4, border: '1px solid rgba(0, 247, 194, 0.2)', color: '#00f7c2'
-}
-const smallBtnStyle: React.CSSProperties = {
-    padding: '4px 8px', fontSize: 10, borderRadius: 3, background: 'var(--bg3)', border: '1px solid var(--border)', color: 'var(--text)', cursor: 'pointer', fontWeight: 600
 }

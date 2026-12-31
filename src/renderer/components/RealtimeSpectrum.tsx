@@ -1,3 +1,5 @@
+import { powerGradient, plotColors } from '../webgl/ColorMap'
+import { plotTheme } from '../styles/theme'
 import React, { useEffect, useRef, useCallback, useState } from 'react'
 import { useStore } from '../state/store'
 
@@ -6,6 +8,7 @@ const MARGIN = { top: 8, right: 8, bottom: 24, left: 46 }
 const AVG_ALPHA = 0.15 // EMA weight for average hold
 
 export function RealtimeSpectrum(): React.ReactElement | null {
+  const colorMap = useStore(s => s.colorMap)
   const fileInfo = useStore((s) => s.fileInfo)
   const playheadSample = useStore((s) => s.playheadSample)
   const isPlaying = useStore((s) => s.isPlaying)
@@ -42,6 +45,7 @@ export function RealtimeSpectrum(): React.ReactElement | null {
     if (!ctx) return
 
     const dpr = window.devicePixelRatio || 1
+    const plot = plotTheme()
     const w = canvas.clientWidth
     const h = SPECTRUM_HEIGHT
     if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
@@ -56,7 +60,7 @@ export function RealtimeSpectrum(): React.ReactElement | null {
 
     // Clear
     ctx.clearRect(0, 0, w, h)
-    ctx.fillStyle = '#0a0e14'
+    ctx.fillStyle = plot.canvas
     ctx.fillRect(0, 0, w, h)
 
     const n = data.length
@@ -71,7 +75,7 @@ export function RealtimeSpectrum(): React.ReactElement | null {
     const toX = (i: number) => MARGIN.left + (i / n) * plotW
 
     // Grid
-    ctx.strokeStyle = '#1e2836'
+    ctx.strokeStyle = plot.grid
     ctx.lineWidth = 1
     const gridSteps = 5
     for (let g = 0; g <= gridSteps; g++) {
@@ -82,15 +86,15 @@ export function RealtimeSpectrum(): React.ReactElement | null {
       ctx.stroke()
       // dB label
       const db = maxP - (g / gridSteps) * (maxP - minP)
-      ctx.fillStyle = '#4a5568'
-      ctx.font = '9px monospace'
+      ctx.fillStyle = plot.muted
+      ctx.font = plot.font
       ctx.textAlign = 'right'
       ctx.fillText(isLog ? `${db.toFixed(0)}` : db.toFixed(2), MARGIN.left - 3, y + 3)
     }
 
     // Freq axis labels
-    ctx.fillStyle = '#4a5568'
-    ctx.font = '9px monospace'
+    ctx.fillStyle = plot.muted
+    ctx.font = plot.font
     ctx.textAlign = 'center'
     const freqLabels = [0, 0.25, 0.5, 0.75, 1.0]
     for (const frac of freqLabels) {
@@ -103,13 +107,13 @@ export function RealtimeSpectrum(): React.ReactElement | null {
         : Math.abs(hz) >= 1e3
         ? `${(hz / 1e3).toFixed(0)}k`
         : `${hz.toFixed(0)}`
-      ctx.fillText(label, x, MARGIN.top + plotH + 14)
+      ctx.fillText(label, Math.min(w - ctx.measureText(label).width / 2 - 2, x), MARGIN.top + plotH + 14)
     }
 
     // Max hold (faint)
     if (maxHoldRef.current && maxHoldRef.current.length === n) {
       ctx.beginPath()
-      ctx.strokeStyle = 'rgba(255, 100, 100, 0.4)'
+      ctx.strokeStyle = plot.error + '66'
       ctx.lineWidth = 1
       for (let i = 0; i < n; i++) {
         const x = toX(i)
@@ -122,7 +126,7 @@ export function RealtimeSpectrum(): React.ReactElement | null {
     // Average hold (slightly different color)
     if (avgHoldRef.current && avgHoldRef.current.length === n && realtimeSpectrumMode === 'average') {
       ctx.beginPath()
-      ctx.strokeStyle = 'rgba(100, 200, 255, 0.6)'
+      ctx.strokeStyle = plot.wave + '99'
       ctx.lineWidth = 1.5
       for (let i = 0; i < n; i++) {
         const x = toX(i)
@@ -140,7 +144,7 @@ export function RealtimeSpectrum(): React.ReactElement | null {
       : data
 
     ctx.beginPath()
-    ctx.strokeStyle = '#4fc3f7'
+    ctx.strokeStyle = powerGradient(ctx, colorMap, MARGIN.top, plotH)
     ctx.lineWidth = 1.5
     for (let i = 0; i < n; i++) {
       const x = toX(i)
@@ -153,9 +157,11 @@ export function RealtimeSpectrum(): React.ReactElement | null {
     ctx.lineTo(toX(n - 1), MARGIN.top + plotH)
     ctx.lineTo(MARGIN.left, MARGIN.top + plotH)
     ctx.closePath()
-    ctx.fillStyle = 'rgba(79, 195, 247, 0.08)'
+    ctx.fillStyle = ctx.strokeStyle
+    ctx.globalAlpha = 0.10
     ctx.fill()
-  }, [isLog, fftSettings.shift, sampleRate, realtimeSpectrumMode])
+    ctx.globalAlpha = 1
+  }, [colorMap, isLog, fftSettings.shift, sampleRate, realtimeSpectrumMode])
 
   // Throttled FFT request: compute when playhead moves by >half-fftSize or on mode change
   useEffect(() => {
@@ -264,51 +270,34 @@ export function RealtimeSpectrum(): React.ReactElement | null {
 
   if (!showRealtimeSpectrum) return null
 
-  const btnStyle = (active: boolean): React.CSSProperties => ({
-    background: active ? 'var(--accent)' : 'var(--bg3)',
-    border: `1px solid ${active ? 'var(--accent)' : 'var(--border)'}`,
-    color: active ? '#fff' : 'var(--text-muted)',
-    borderRadius: 3,
-    padding: '2px 8px',
-    cursor: 'pointer',
-    fontSize: 11
-  })
-
   return (
     <div style={{
       borderTop: '1px solid var(--border)',
-      background: '#0a0e14',
+      background: 'var(--canvas)',
       flexShrink: 0
     }}>
       {/* Controls strip */}
-      <div style={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: 6,
-        padding: '4px 8px',
-        borderBottom: '1px solid var(--border)',
-        background: 'var(--bg2)'
-      }}>
-        <span style={{ color: 'var(--text-muted)', fontSize: 11, marginRight: 4 }}>Hold</span>
-        <button style={btnStyle(realtimeSpectrumMode === 'instant')} onClick={() => setRealtimeSpectrumMode('instant')}>
+      <div className="plot-controls">
+        <span>Hold</span>
+        <button aria-pressed={realtimeSpectrumMode === 'instant'} onClick={() => setRealtimeSpectrumMode('instant')}>
           Instant
         </button>
-        <button style={btnStyle(realtimeSpectrumMode === 'average')} onClick={() => setRealtimeSpectrumMode('average')}>
+        <button aria-pressed={realtimeSpectrumMode === 'average'} onClick={() => setRealtimeSpectrumMode('average')}>
           Avg
         </button>
-        <button style={btnStyle(realtimeSpectrumMode === 'max')} onClick={() => setRealtimeSpectrumMode('max')}>
+        <button aria-pressed={realtimeSpectrumMode === 'max'} onClick={() => setRealtimeSpectrumMode('max')}>
           Max
         </button>
         <button
-          style={{ ...btnStyle(false), marginLeft: 4 }}
           onClick={() => { clearHold(); if (lastDataRef.current) draw(lastDataRef.current) }}
         >
           Clear
         </button>
-        <div style={{ flex: 1 }} />
-        <span style={{ color: 'var(--text-dim)', fontSize: 10 }}>
-          — max hold &nbsp; — avg hold &nbsp; — {realtimeSpectrumMode === 'instant' ? 'instant' : 'primary'}
-        </span>
+        <div className="spectrum-legend">
+          <span style={{ color: 'var(--error)' }}>━ Max</span>
+          <span style={{ color: 'var(--wave)' }}>━ Avg</span>
+          <span style={{ color: plotColors(colorMap)[215] }}>━ {realtimeSpectrumMode === 'instant' ? 'Instant' : 'Primary'}</span>
+        </div>
       </div>
       <div
         ref={wrapperRef}
@@ -358,8 +347,8 @@ export function RealtimeSpectrum(): React.ReactElement | null {
                   position: 'absolute',
                   left: flipX ? cursor.x - labelW - 6 : cursor.x + 6,
                   top: Math.max(MARGIN.top, Math.min(cursor.y - 9, SPECTRUM_HEIGHT - MARGIN.bottom - 32)),
-                  background: 'rgba(10,14,20,0.92)',
-                  border: '1px solid rgba(255,255,255,0.15)',
+                  background: 'var(--surface)',
+                  border: '1px solid var(--border)',
                   borderRadius: 3,
                   padding: '3px 7px',
                   fontSize: 11,
@@ -367,9 +356,9 @@ export function RealtimeSpectrum(): React.ReactElement | null {
                   lineHeight: 1.6,
                   whiteSpace: 'nowrap'
                 }}>
-                  <div style={{ color: '#e2e8f0' }}>{cursorFreqLabel}</div>
+                  <div style={{ color: 'var(--text)' }}>{cursorFreqLabel}</div>
                   {cursorPowerLabel && (
-                    <div style={{ color: '#718096' }}>{cursorPowerLabel}</div>
+                    <div style={{ color: 'var(--text-muted)' }}>{cursorPowerLabel}</div>
                   )}
                 </div>
               )

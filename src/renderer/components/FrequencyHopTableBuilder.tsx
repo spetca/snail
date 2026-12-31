@@ -109,7 +109,7 @@ function exportCSV(pulses: PulseRecord[]): void {
 
 const inputStyle: React.CSSProperties = {
   width: '100%',
-  background: 'var(--bg1)',
+  background: 'var(--canvas)',
   border: '1px solid var(--border)',
   color: 'var(--text)',
   borderRadius: 4,
@@ -285,36 +285,28 @@ export function FrequencyHopTableBuilder({ onClose }: Props): React.ReactElement
 
   const sectionLabel: React.CSSProperties = {
     color: 'var(--text-muted)',
-    fontSize: 10,
+    fontSize: 11,
     textTransform: 'uppercase',
-    letterSpacing: '0.1em',
+    letterSpacing: '0.07em',
     marginBottom: 10
   }
 
   return (
-    <div ref={numericFields} style={{
-      position: 'fixed', inset: 0, zIndex: 300,
-      background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(4px)',
-      display: 'flex', alignItems: 'center', justifyContent: 'center'
-    }}>
-      <div style={{
-        background: 'var(--bg2)',
-        border: '1px solid var(--border)',
-        borderRadius: 10,
-        width: 860,
-        maxHeight: '88vh',
-        height: 620,
+    <div ref={numericFields} className="dialog-overlay">
+      <div className="dialog" style={{
+        width: 900,
+        padding: 0,
+        height: 680,
         display: 'flex',
         flexDirection: 'column',
-        overflow: 'hidden',
-        boxShadow: '0 20px 60px rgba(0,0,0,0.5)'
+        overflow: 'hidden'
       }}>
 
         {/* ── Title bar ── */}
         <div style={{
           display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-          padding: '13px 18px', borderBottom: '1px solid var(--border)',
-          background: 'var(--bg3)'
+          padding: '8px 16px', borderBottom: '1px solid var(--border)',
+          background: 'var(--raised)'
         }}>
           <span style={{ fontWeight: 600, fontSize: 14, color: 'var(--text)' }}>
             Frequency Hop Table Builder
@@ -330,11 +322,11 @@ export function FrequencyHopTableBuilder({ onClose }: Props): React.ReactElement
           {/* ── Left: config ── */}
           <div style={{
             width: 260,
-            padding: '16px 16px',
+            padding: 12,
             borderRight: '1px solid var(--border)',
             display: 'flex',
             flexDirection: 'column',
-            gap: 14,
+            gap: 10,
             flexShrink: 0,
             overflowY: 'auto'
           }}>
@@ -385,27 +377,17 @@ export function FrequencyHopTableBuilder({ onClose }: Props): React.ReactElement
 
             {error && (
               <div style={{
-                background: 'rgba(255,107,107,0.1)',
-                border: '1px solid rgba(255,107,107,0.3)',
+                background: 'color-mix(in srgb, var(--error) 10%, transparent)',
+                border: '1px solid var(--error)',
                 borderRadius: 5, padding: '7px 10px',
-                color: '#ff6b6b', fontSize: 12, lineHeight: 1.4
+                color: 'var(--error)', fontSize: 12, lineHeight: 1.4
               }}>{error}</div>
             )}
 
             <button
               onClick={handleRun}
               disabled={running || !fileInfo}
-              style={{
-                padding: '9px 0',
-                borderRadius: 6,
-                border: 'none',
-                background: running || !fileInfo ? 'var(--bg3)' : 'var(--accent)',
-                color: running || !fileInfo ? 'var(--text-muted)' : '#fff',
-                cursor: running || !fileInfo ? 'default' : 'pointer',
-                fontWeight: 600,
-                fontSize: 13,
-                letterSpacing: '0.02em'
-              }}
+              className="primary" style={{ position: 'sticky', bottom: 0, flexShrink: 0 }}
             >
               {running ? 'Scanning…' : 'Find Pulses'}
             </button>
@@ -417,7 +399,7 @@ export function FrequencyHopTableBuilder({ onClose }: Props): React.ReactElement
             <div style={{
               display: 'flex', alignItems: 'center',
               borderBottom: '1px solid var(--border)',
-              background: 'var(--bg3)', flexShrink: 0
+              background: 'var(--raised)', flexShrink: 0
             }}>
               {(['table', 'viz', 'hopset'] as const).map((tab) => {
                 const labels = { table: 'Table', viz: 'Visualize', hopset: 'Hop Set' }
@@ -452,7 +434,7 @@ export function FrequencyHopTableBuilder({ onClose }: Props): React.ReactElement
                 <button
                   onClick={() => exportCSV(pulses)}
                   style={{
-                    background: 'var(--bg2)', border: '1px solid var(--border)',
+                    background: 'var(--surface)', border: '1px solid var(--border)',
                     color: 'var(--text)', borderRadius: 4, padding: '4px 11px',
                     cursor: 'pointer', fontSize: 11, marginRight: 8
                   }}
@@ -476,7 +458,7 @@ export function FrequencyHopTableBuilder({ onClose }: Props): React.ReactElement
                   <div style={{
                     display: 'flex', alignItems: 'center', gap: 8,
                     padding: '6px 12px', borderBottom: '1px solid var(--border)',
-                    background: 'var(--bg3)', flexShrink: 0, fontSize: 12
+                    background: 'var(--raised)', flexShrink: 0, fontSize: 12
                   }}>
                     <span style={{ color: 'var(--text-muted)' }}>
                       {channels.length} unique frequenc{channels.length !== 1 ? 'ies' : 'y'}
@@ -486,7 +468,7 @@ export function FrequencyHopTableBuilder({ onClose }: Props): React.ReactElement
                     <button
                       onClick={() => copyHopSet(channels, cfOffset)}
                       style={{
-                        background: 'var(--bg2)', border: '1px solid var(--border)',
+                        background: 'var(--surface)', border: '1px solid var(--border)',
                         color: 'var(--text)', borderRadius: 4, padding: '3px 10px',
                         cursor: 'pointer', fontSize: 11
                       }}
@@ -494,7 +476,7 @@ export function FrequencyHopTableBuilder({ onClose }: Props): React.ReactElement
                     <button
                       onClick={() => exportHopSetCSV(channels, cfOffset)}
                       style={{
-                        background: 'var(--bg2)', border: '1px solid var(--border)',
+                        background: 'var(--surface)', border: '1px solid var(--border)',
                         color: 'var(--text)', borderRadius: 4, padding: '3px 10px',
                         cursor: 'pointer', fontSize: 11
                       }}
@@ -507,14 +489,14 @@ export function FrequencyHopTableBuilder({ onClose }: Props): React.ReactElement
                       width: '100%', borderCollapse: 'collapse',
                       fontSize: 13, fontFamily: 'var(--font-mono)'
                     }}>
-                      <thead style={{ position: 'sticky', top: 0, background: 'var(--bg2)', zIndex: 1 }}>
+                      <thead style={{ position: 'sticky', top: 0, background: 'var(--surface)', zIndex: 1 }}>
                         <tr>
                           {[['Rank', 40], ['Center Frequency', 160], ['Count', 60], ['Usage', 60], ['Spread', 80]].map(([h, w]) => (
                             <th key={h} style={{
                               padding: '7px 14px', textAlign: 'left',
                               borderBottom: '1px solid var(--border)',
                               color: 'var(--text-muted)', fontWeight: 500,
-                              fontSize: 10, textTransform: 'uppercase',
+                              fontSize: 11, textTransform: 'uppercase',
                               letterSpacing: '0.07em', width: w
                             }}>{h}</th>
                           ))}
@@ -524,12 +506,12 @@ export function FrequencyHopTableBuilder({ onClose }: Props): React.ReactElement
                         {channels.map((ch, i) => (
                           <tr
                             key={i}
-                            style={{ borderBottom: '1px solid rgba(255,255,255,0.04)' }}
+                            style={{ borderBottom: '1px solid var(--border)' }}
                           >
                             <td style={{ padding: '8px 14px', color: 'var(--text-dim)' }}>
                               {i + 1}
                             </td>
-                            <td style={{ padding: '8px 14px', color: '#4fc3f7', fontWeight: 600, fontSize: 14 }}>
+                            <td style={{ padding: '8px 14px', color: 'var(--accent)', fontWeight: 600, fontSize: 14 }}>
                               {fmtFreq(ch.centerHz + cfOffset)}
                             </td>
                             <td style={{ padding: '8px 14px', color: 'var(--text)' }}>
@@ -569,7 +551,7 @@ export function FrequencyHopTableBuilder({ onClose }: Props): React.ReactElement
                   fontSize: 12,
                   fontFamily: 'var(--font-mono)'
                 }}>
-                  <thead style={{ position: 'sticky', top: 0, background: 'var(--bg2)', zIndex: 1 }}>
+                  <thead style={{ position: 'sticky', top: 0, background: 'var(--surface)', zIndex: 1 }}>
                     <tr>
                       {[
                         ['#', 40],
@@ -586,7 +568,7 @@ export function FrequencyHopTableBuilder({ onClose }: Props): React.ReactElement
                           borderBottom: '1px solid var(--border)',
                           color: 'var(--text-muted)',
                           fontWeight: 500,
-                          fontSize: 10,
+                          fontSize: 11,
                           textTransform: 'uppercase',
                           letterSpacing: '0.07em',
                           width: w,
@@ -603,14 +585,14 @@ export function FrequencyHopTableBuilder({ onClose }: Props): React.ReactElement
                         key={p.pulseNumber}
                         style={{
                           background: i % 2 === 0 ? 'transparent' : 'rgba(255,255,255,0.015)',
-                          borderBottom: '1px solid rgba(255,255,255,0.04)'
+                          borderBottom: '1px solid var(--border)'
                         }}
                       >
                         <td style={{ padding: '5px 10px', color: 'var(--text-dim)' }}>{p.pulseNumber}</td>
                         <td style={{ padding: '5px 10px', color: 'var(--text)' }}>{fmtTime(p.startTimeSecs)}</td>
                         <td style={{ padding: '5px 10px', color: 'var(--text)' }}>{fmtTime(p.endTimeSecs)}</td>
                         <td style={{ padding: '5px 10px', color: 'var(--text)' }}>{fmtTime(p.measuredWidthSecs)}</td>
-                        <td style={{ padding: '5px 10px', color: '#4fc3f7', fontWeight: 500 }}>{fmtFreq(p.centerFrequencyHz)}</td>
+                        <td style={{ padding: '5px 10px', color: 'var(--accent)', fontWeight: 500 }}>{fmtFreq(p.centerFrequencyHz)}</td>
                         <td style={{ padding: '5px 10px', color: 'var(--text)' }}>{fmtFreq(p.occupiedBandwidthHz)}</td>
                         <td style={{ padding: '5px 10px', color: 'var(--text-muted)' }}>
                           {p.priSecs >= 0 ? fmtTime(p.priSecs) : '—'}

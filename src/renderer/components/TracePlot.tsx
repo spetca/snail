@@ -1,3 +1,5 @@
+import { plotColors } from '../webgl/ColorMap'
+import { plotTheme, FREQUENCY_AXIS_WIDTH } from '../styles/theme'
 import { useLatestSamples } from '../hooks/useLatestSamples'
 import { PowerTrace } from './PowerTrace'
 import React, { useRef, useEffect, useState } from 'react'
@@ -6,6 +8,7 @@ import { useStore } from '../state/store'
 const TRACE_HEIGHT = 100
 
 export function TracePlot(): React.ReactElement {
+  const colors = plotColors(useStore(s => s.colorMap))
   const mode = useStore(s => s.traceMode)
   const [width, setWidth] = useState(0)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -45,84 +48,85 @@ export function TracePlot(): React.ReactElement {
     const ctx = canvas.getContext('2d')
     if (!ctx) return
 
+    const plot = plotTheme()
     ctx.scale(dpr, dpr)
     ctx.clearRect(0, 0, rect.width, TRACE_HEIGHT)
 
     // Background
-    ctx.fillStyle = '#0a0e14'
+    ctx.fillStyle = plot.canvas
     ctx.fillRect(0, 0, rect.width, TRACE_HEIGHT)
 
     if (!samples || samples.length === 0) return
 
-        const midY = TRACE_HEIGHT / 2
-        const scale = TRACE_HEIGHT / 4
+    const midY = TRACE_HEIGHT / 2
+    const scale = TRACE_HEIGHT / 4
 
-        // I channel (red)
-        ctx.strokeStyle = '#ff6b6b'
-        ctx.lineWidth = 1
-        ctx.beginPath()
-        for (let px = 0; px < rect.width; px++) {
-          let i: number
-          if (stride > 1) {
-            // Decimated: 1 sample matches 1 pixel (approx)
-            i = px
-          } else {
-            // Full res: map pixel to sample index
-            i = Math.floor(px * samplesPerPixel)
-          }
+    // I channel
+    ctx.strokeStyle = colors[244]
+    ctx.lineWidth = 1
+    ctx.beginPath()
+    for (let px = 0; px < rect.width; px++) {
+      let i: number
+      if (stride > 1) {
+        // Decimated: 1 sample matches 1 pixel (approx)
+        i = px
+      } else {
+        // Full res: map pixel to sample index
+        i = Math.floor(px * samplesPerPixel)
+      }
 
-          const sampleIdx = i * 2 // complex interleaved
-          if (sampleIdx >= samples.length) break
+      const sampleIdx = i * 2 // complex interleaved
+      if (sampleIdx >= samples.length) break
 
-          const val = samples[sampleIdx]
-          const y = midY - val * scale
-          if (px === 0) ctx.moveTo(px, y)
-          else ctx.lineTo(px, y)
-        }
-        ctx.stroke()
+      const val = samples[sampleIdx]
+      const y = midY - val * scale
+      if (px === 0) ctx.moveTo(px, y)
+      else ctx.lineTo(px, y)
+    }
+    ctx.stroke()
 
-        // Q channel (blue)
-        ctx.strokeStyle = '#4dabf7'
-        ctx.beginPath()
-        for (let px = 0; px < rect.width; px++) {
-          let i: number
-          if (stride > 1) {
-            i = px
-          } else {
-            i = Math.floor(px * samplesPerPixel)
-          }
+    // Q channel
+    ctx.strokeStyle = colors[157]
+    ctx.beginPath()
+    for (let px = 0; px < rect.width; px++) {
+      let i: number
+      if (stride > 1) {
+        i = px
+      } else {
+        i = Math.floor(px * samplesPerPixel)
+      }
 
-          const sampleIdx = i * 2 + 1
-          if (sampleIdx >= samples.length) break
+      const sampleIdx = i * 2 + 1
+      if (sampleIdx >= samples.length) break
 
-          const val = samples[sampleIdx]
-          const y = midY - val * scale
-          if (px === 0) ctx.moveTo(px, y)
-          else ctx.lineTo(px, y)
-        }
-        ctx.stroke()
+      const val = samples[sampleIdx]
+      const y = midY - val * scale
+      if (px === 0) ctx.moveTo(px, y)
+      else ctx.lineTo(px, y)
+    }
+    ctx.stroke()
 
-        // Cursor selection highlight
-        if (cursors.enabled && cursors.x1 !== cursors.x2) {
-          const left = Math.min(cursors.x1, cursors.x2)
-          const right = Math.max(cursors.x1, cursors.x2)
-          ctx.fillStyle = 'rgba(0, 212, 170, 0.15)'
-          ctx.fillRect(left, 0, right - left, TRACE_HEIGHT)
-          ctx.strokeStyle = 'rgba(0, 212, 170, 0.4)'
-          ctx.lineWidth = 1
-          ctx.beginPath()
-          ctx.moveTo(left, 0); ctx.lineTo(left, TRACE_HEIGHT)
-          ctx.moveTo(right, 0); ctx.lineTo(right, TRACE_HEIGHT)
-          ctx.stroke()
-        }
+    // Cursor selection highlight
+    if (cursors.enabled && cursors.x1 !== cursors.x2) {
+      const left = Math.min(cursors.x1, cursors.x2)
+      const right = Math.max(cursors.x1, cursors.x2)
+      ctx.fillStyle = plot.accent + '26'
+      ctx.fillRect(left, 0, right - left, TRACE_HEIGHT)
+      ctx.strokeStyle = plot.accent + '66'
+      ctx.lineWidth = 1
+      ctx.beginPath()
+      ctx.moveTo(left, 0); ctx.lineTo(left, TRACE_HEIGHT)
+      ctx.moveTo(right, 0); ctx.lineTo(right, TRACE_HEIGHT)
+      ctx.stroke()
+    }
 
-        // Labels
-        ctx.font = '10px "JetBrains Mono", monospace'
-        ctx.fillStyle = '#ff6b6b'
-        ctx.fillText('I', 6, 14)
-        ctx.fillStyle = '#4dabf7'
-        ctx.fillText('Q', 6, 28)
-  }, [mode, width, fileInfo, samples, samplesPerPixel, stride, cursors])
+    // Labels
+    ctx.font = plot.font
+    ctx.fillStyle = colors[244]
+    ctx.fillText('I', 6, 14)
+    ctx.fillStyle = colors[157]
+    ctx.fillText('Q', 6, 28)
+  }, [mode, width, fileInfo, samples, samplesPerPixel, stride, cursors, colors])
 
 
   return (
@@ -131,11 +135,11 @@ export function TracePlot(): React.ReactElement {
       style={{
         flexShrink: 0,
         borderTop: '1px solid var(--border)',
-        background: 'var(--bg1)',
-        marginRight: 72
+        background: 'var(--canvas)',
+        marginRight: FREQUENCY_AXIS_WIDTH
       }}
     >
-      <div role="group" aria-label="Bottom trace mode" style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '3px 6px' }}>
+      <div role="group" aria-label="Bottom trace mode" className="tab-strip">
         <button aria-pressed={mode === 'iq'} onClick={() => useStore.setState({ traceMode: 'iq' })}>I/Q</button>
         <button aria-pressed={mode === 'power'} onClick={() => useStore.setState({ traceMode: 'power' })}>Absolute power</button>
       </div>

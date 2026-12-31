@@ -1,8 +1,9 @@
+import { DEFAULT_COLOR_MAP, type ColorMapType } from '../../shared/settings'
 import { DEFAULT_DETECTION_CONFIG, type DetectionConfig, type EventProject, DetectionRun, DetectionState, EventProposal } from '../../shared/detection'
 import { readAnnotations, type AnnotationFrequencyMode } from '../../shared/sigmf'
-import { pixelToSample, pixelToFrequency, selectionToPixels, type SignalSelection } from '../utils/selection'
+import { pixelToSample, pixelToFrequency, sampleStride, selectionToPixels, type SignalSelection } from '../utils/selection'
 import { create } from 'zustand'
-import type { FileInfo, SigMFAnnotation, SampleFormat, FFTResult, ClassificationResult } from '../../shared/sample-formats'
+import type { FileInfo, SigMFAnnotation, SampleFormat, FFTResult } from '../../shared/sample-formats'
 
 export type XAxisMode = 'samples' | 'time'
 
@@ -23,6 +24,7 @@ export interface AppState {
   traceMode: 'iq' | 'power'
 
   // Spectrogram
+  colorMap: ColorMapType
   fftSize: number
   zoomLevel: number
   powerMin: number
@@ -75,10 +77,6 @@ export interface AppState {
   tu: number
   cpLen: number
 
-  // Classifier
-  classificationResults: ClassificationResult[]
-  classifierLoaded: boolean
-  classifierLabels: string[]
 
   // Frequency display
   showAbsoluteFrequency: boolean
@@ -109,7 +107,7 @@ export interface AppState {
   }
 
   // Actions
-  setFileInfo: (info: FileInfo | null, initialScroll?: number) => void
+  setFileInfo: (info: FileInfo | null, initialScroll?: number, keepView?: boolean) => void
   setLoading: (loading: boolean) => void
   setError: (error: string | null) => void
   setFFTSize: (size: number) => void
@@ -143,9 +141,6 @@ export interface AppState {
   setCorrelationLoading: (loading: boolean) => void
   setTu: (tu: number) => void
   setCpLen: (cpLen: number) => void
-  setClassificationResults: (results: ClassificationResult[]) => void
-  setClassifierLoaded: (loaded: boolean) => void
-  setClassifierLabels: (labels: string[]) => void
   setShowAbsoluteFrequency: (v: boolean) => void
 
   setIsPlaying: (v: boolean) => void
@@ -169,6 +164,7 @@ const initialState = {
   fileInfo: null,
   loading: false,
   error: null,
+  colorMap: DEFAULT_COLOR_MAP as ColorMapType,
   fftSize: 512,
   zoomLevel: 1,
   powerMin: -100,
@@ -204,9 +200,6 @@ const initialState = {
   correlationLoading: false,
   tu: 1024,
   cpLen: 256,
-  classificationResults: [] as ClassificationResult[],
-  classifierLoaded: false,
-  classifierLabels: [] as string[],
   showAbsoluteFrequency: false,
   isPlaying: false,
   playheadSample: 0,
@@ -251,7 +244,8 @@ function selectionFromPixels(state: AppState): SignalSelection {
 export const useStore = create<AppState>((set, get) => ({
   ...initialState,
 
-  setFileInfo: (info, initialScroll) => {
+  setFileInfo: (info, initialScroll, keepView = false) => {
+    const previous = get()
     let annotations: SigMFAnnotation[] = []
     let metadataError: string | null = null
     try { if (info) annotations = readAnnotations(info) }
@@ -267,10 +261,10 @@ export const useStore = create<AppState>((set, get) => ({
       detectionError: null,
       selectedProposalId: null,
       annotationFrequencyMode: 'rf',
-      selection: null,
-      cursors: { ...initialState.cursors },
+      selection: keepView && previous.sampleRate === info?.sampleRate ? previous.selection : null,
+      cursors: keepView && previous.sampleRate === info?.sampleRate ? previous.cursors : { ...initialState.cursors },
+      annotationsVisible: keepView || previous.annotationsVisible,
       selectedAnnotationIndex: null,
-      classificationResults: [],
       correlationData: null,
       correlationEnabled: false,
       correlationFilePath: null,
@@ -284,10 +278,10 @@ export const useStore = create<AppState>((set, get) => ({
       isPlaying: false,
       playheadSample: initialScroll ?? 0,
       error: metadataError,
-      zoomLevel: 1,
-      scrollOffset: initialScroll ?? 0,
-      yZoomLevel: 1,
-      yScrollOffset: 0
+      zoomLevel: keepView ? previous.zoomLevel : 1,
+      scrollOffset: keepView ? previous.scrollOffset : initialScroll ?? 0,
+      yZoomLevel: keepView ? previous.yZoomLevel : 1,
+      yScrollOffset: keepView ? previous.yScrollOffset : 0
     })
   },
   applyDetectionState: (response) => set((s) => {
@@ -336,9 +330,12 @@ export const useStore = create<AppState>((set, get) => ({
   setYScrollOffset: (yScrollOffset) => set((s) => withViewport(s, { yScrollOffset })),
   setCursorsEnabled: (enabled) => set((s) => {
     let selection = s.selection
-    if (enabled && !selection) {
+    if (enabled && (!selection || selection.sample1 === selection.sample2)) {
+      // A short recording can occupy only a fraction of the visible canvas.
+      const remaining = (s.fileInfo?.totalSamples ?? Infinity) - s.scrollOffset
+      const width = Math.min(s.viewWidth, remaining / sampleStride(s))
       selection = selectionFromPixels({ ...s, cursors: {
-        enabled, x1: s.viewWidth * 0.25, x2: s.viewWidth * 0.75,
+        enabled, x1: width * 0.25, x2: width * 0.75,
         y1: s.viewHeight * 0.25, y2: s.viewHeight * 0.75
       } })
     }
@@ -387,9 +384,6 @@ export const useStore = create<AppState>((set, get) => ({
   setCorrelationLoading: (correlationLoading) => set({ correlationLoading }),
   setTu: (tu) => { if (Number.isSafeInteger(tu) && tu > 0) set({ tu, correlationData: null }) },
   setCpLen: (cpLen) => { if (Number.isSafeInteger(cpLen) && cpLen > 0) set({ cpLen, correlationData: null }) },
-  setClassificationResults: (classificationResults) => set({ classificationResults }),
-  setClassifierLoaded: (classifierLoaded) => set({ classifierLoaded }),
-  setClassifierLabels: (classifierLabels) => set({ classifierLabels }),
   setShowAbsoluteFrequency: (showAbsoluteFrequency) => set({ showAbsoluteFrequency }),
 
   setIsPlaying: (isPlaying) => set({ isPlaying }),

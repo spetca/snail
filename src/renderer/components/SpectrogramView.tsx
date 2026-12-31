@@ -27,6 +27,7 @@ export function SpectrogramView({ children }: { children?: React.ReactNode }): R
   const fileInfo = useStore((s) => s.fileInfo)
   const fftSize = useStore((s) => s.fftSize)
   const zoomLevel = useStore((s) => s.zoomLevel)
+  const colorMap = useStore(s => s.colorMap)
   const powerMin = useStore((s) => s.powerMin)
   const powerMax = useStore((s) => s.powerMax)
   const scrollOffset = useStore((s) => s.scrollOffset)
@@ -110,10 +111,10 @@ export function SpectrogramView({ children }: { children?: React.ReactNode }): R
   // Drawing controls never invalidate FFT requests. Pan/zoom only replace queued work.
   useEffect(() => {
     if (!fileInfo || !viewSize.width) return
-    paramsRef.current = { scrollOffset, fftSize, stride, powerMin, powerMax,
+    paramsRef.current = { scrollOffset, fftSize, stride, colorMap, powerMin, powerMax,
       totalSamples: fileInfo.totalSamples, yZoomLevel, yScrollOffset: yScrollOffset / (fftSize / 2) }
     scheduleDraw()
-  }, [fileInfo, fftSize, stride, powerMin, powerMax, scrollOffset, viewSize, yZoomLevel, yScrollOffset, rendererRevision, scheduleDraw])
+  }, [fileInfo, fftSize, stride, colorMap, powerMin, powerMax, scrollOffset, viewSize, yZoomLevel, yScrollOffset, rendererRevision, scheduleDraw])
 
   useEffect(() => {
     if (!fileInfo || !viewSize.width || !schedulerRef.current) return
@@ -274,7 +275,7 @@ export function SpectrogramView({ children }: { children?: React.ReactNode }): R
       />
       {children}
       {renderError && (
-        <div role="alert" style={{ position: 'absolute', inset: 20, zIndex: 30, padding: 16, background: 'var(--bg2)', height: 'fit-content' }}>
+        <div role="alert" style={{ position: 'absolute', inset: 20, zIndex: 30, padding: 16, background: 'var(--surface)', height: 'fit-content' }}>
           <p style={{ marginBottom: 12 }}>{renderError}</p>
           <button onClick={() => setRendererRevision(revision => revision + 1)}>Retry spectrogram</button>
         </div>

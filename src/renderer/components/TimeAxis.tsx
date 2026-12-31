@@ -1,3 +1,4 @@
+import { plotTheme, FREQUENCY_AXIS_WIDTH } from '../styles/theme'
 import React, { useRef, useEffect } from 'react'
 import { useStore } from '../state/store'
 import { formatTimeValue } from '../../shared/units'
@@ -8,6 +9,7 @@ export function TimeAxis(): React.ReactElement {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
 
+  const viewWidth = useStore(s => s.viewWidth)
   const scrollOffset = useStore((s) => s.scrollOffset)
   const fftSize = useStore((s) => s.fftSize)
   const zoomLevel = useStore((s) => s.zoomLevel)
@@ -29,9 +31,11 @@ export function TimeAxis(): React.ReactElement {
     const ctx = canvas.getContext('2d')
     if (!ctx) return
 
+    const plot = plotTheme()
     ctx.scale(dpr, dpr)
     ctx.clearRect(0, 0, rect.width, AXIS_HEIGHT)
 
+    if (!rect.width) return
     const samplesPerPixel = fftSize / zoomLevel
     const totalPixels = rect.width
 
@@ -54,11 +58,12 @@ export function TimeAxis(): React.ReactElement {
     const startSample = scrollOffset
     const firstTick = Math.ceil(startSample / tickInterval) * tickInterval
 
-    ctx.strokeStyle = '#2a3140'
-    ctx.fillStyle = '#8890a0'
-    ctx.font = '11px "JetBrains Mono", monospace'
+    ctx.strokeStyle = plot.border
+    ctx.fillStyle = plot.muted
+    ctx.font = plot.font
     ctx.textAlign = 'center'
 
+    let lastRight = -10
     for (let sample = firstTick; ; sample += tickInterval) {
       const px = (sample - startSample) / samplesPerPixel
       if (px > totalPixels) break
@@ -75,12 +80,17 @@ export function TimeAxis(): React.ReactElement {
         label = formatSampleLabel(sample)
       }
 
-      ctx.fillText(label, px, 22)
+      const halfWidth = ctx.measureText(label).width / 2
+      const x = Math.max(halfWidth + 2, px)
+      if (x - halfWidth >= lastRight + 8 && x + halfWidth <= totalPixels) {
+        ctx.fillText(label, x, 22)
+        lastRight = x + halfWidth
+      }
     }
-  }, [scrollOffset, fftSize, zoomLevel, sampleRate, xAxisMode])
+  }, [viewWidth, scrollOffset, fftSize, zoomLevel, sampleRate, xAxisMode])
 
   return (
-    <div ref={containerRef} style={{ height: AXIS_HEIGHT, background: 'var(--bg2)', borderTop: '1px solid var(--border)', marginRight: 72 }}>
+    <div ref={containerRef} style={{ height: AXIS_HEIGHT, flexShrink: 0, overflow: 'hidden', background: 'var(--surface)', borderTop: '1px solid var(--border)', marginRight: FREQUENCY_AXIS_WIDTH }}>
       <canvas ref={canvasRef} />
     </div>
   )

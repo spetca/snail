@@ -84,8 +84,8 @@ export function ExportDialog({ onClose }: ExportDialogProps): React.ReactElement
   }
 
   return (
-    <div style={overlayStyle}>
-      <div style={modalStyle}>
+    <div className="dialog-overlay">
+      <div className="dialog">
         <h3 style={{ fontSize: 14, fontWeight: 600, marginBottom: 16 }}>Export SigMF</h3>
 
         <Field label="Description">
@@ -153,23 +153,4 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
       {children}
     </div>
   )
-}
-
-const overlayStyle: React.CSSProperties = {
-  position: 'fixed',
-  inset: 0,
-  background: 'rgba(0, 0, 0, 0.6)',
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  zIndex: 1000
-}
-
-const modalStyle: React.CSSProperties = {
-  background: 'var(--bg3)',
-  border: '1px solid var(--border)',
-  borderRadius: 8,
-  padding: 24,
-  width: 400,
-  maxWidth: '90%'
 }

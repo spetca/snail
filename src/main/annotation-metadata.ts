@@ -13,6 +13,7 @@ export function metadataPaths(filePath: string) {
 
 export function saveAnnotationMetadata(info: FileInfo, annotation: SigMFAnnotation, mode: AnnotationFrequencyMode, annotationId?: string): string {
   const paths = metadataPaths(info.path)
+  if (info.alternateMetadataPath) paths.meta = info.alternateMetadataPath
   let original: string | undefined
   let meta: SigMFDocument
   try {
@@ -20,7 +21,7 @@ export function saveAnnotationMetadata(info: FileInfo, annotation: SigMFAnnotati
     meta = parseMetadata(original)
   } catch (error: any) {
     // Malformed metadata and I/O errors must never be replaced with an empty document.
-    if (error.code !== 'ENOENT') throw error
+    if (error.code !== 'ENOENT' || info.alternateMetadataPath) throw error
     meta = {
       global: { 'core:datatype': info.format.replace('s', 'i') + (info.format.endsWith('8') ? '' : '_le'),
         'core:version': '1.2.5', 'core:sample_rate': info.sampleRate,
@@ -65,9 +66,10 @@ export function saveAnnotationMetadata(info: FileInfo, annotation: SigMFAnnotati
   const text = JSON.stringify(meta, null, 2)
   // Collection hashes cover metadata bytes, so annotation edits must update membership too.
   const collectionName = meta.global?.['core:collection']
-  const collectionPath = info.collection?.path ?? (typeof collectionName === 'string' && collectionName && !/[\\/]/.test(collectionName) && collectionName !== '.' && collectionName !== '..'
+  // A copied metadata file may still name the original collection. It is not that member.
+  const collectionPath = info.alternateMetadataPath ? undefined : info.collection?.path ?? (typeof collectionName === 'string' && collectionName && !/[\\/]/.test(collectionName) && collectionName !== '.' && collectionName !== '..'
     ? path.join(path.dirname(paths.meta), collectionName + '.sigmf-collection') : undefined)
-  if (info.collection && !fs.existsSync(info.collection.path)) throw new Error('SigMF collection file is missing; cannot update its metadata hash')
+  if (!info.alternateMetadataPath && info.collection && !fs.existsSync(info.collection.path)) throw new Error('SigMF collection file is missing; cannot update its metadata hash')
   let collectionText: string | undefined
   if (collectionPath && fs.existsSync(collectionPath)) {
     const doc = JSON.parse(fs.readFileSync(collectionPath, 'utf8'))

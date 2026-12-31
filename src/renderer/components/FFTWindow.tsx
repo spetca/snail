@@ -1,3 +1,6 @@
+import { useAnalysisColorMap } from '../hooks/useAnalysisColorMap'
+import { powerGradient } from '../webgl/ColorMap'
+import { plotTheme } from '../styles/theme'
 import { NumericInput } from './NumericInput'
 import type { AnalysisSelection } from '../../shared/sample-formats'
 import React, { useEffect, useRef, useState, useCallback } from 'react'
@@ -9,6 +12,7 @@ export function FFTWindow(): React.ReactElement | null {
     const setFFTSettings = useStore((s) => s.setFFTSettings)
     const fftResult = useStore((s) => s.fftResult)
     const setFFTResult = useStore((s) => s.setFFTResult)
+    const colorMap = useAnalysisColorMap()
     const sampleRate = useStore((s) => s.sampleRate)
 
     const fftCursors = useStore((s) => s.fftCursors)
@@ -68,10 +72,11 @@ export function FFTWindow(): React.ReactElement | null {
         const height = canvas.clientHeight
         canvas.width = width * dpr
         canvas.height = height * dpr
+        const plot = plotTheme()
         ctx.scale(dpr, dpr)
 
         ctx.clearRect(0, 0, width, height)
-        ctx.fillStyle = '#0a0e14'
+        ctx.fillStyle = plot.canvas
         ctx.fillRect(0, 0, width, height)
 
         const plotWidth = width - MARGIN.left - MARGIN.right
@@ -93,7 +98,7 @@ export function FFTWindow(): React.ReactElement | null {
         const getX = (norm: number) => MARGIN.left + norm * plotWidth
 
         // Grid - Horizontal (Power)
-        ctx.font = '10px "JetBrains Mono", monospace'
+        ctx.font = plot.font
         ctx.textAlign = 'right'
         ctx.textBaseline = 'middle'
 
@@ -102,13 +107,13 @@ export function FFTWindow(): React.ReactElement | null {
             const p = minP + (maxP - minP) * (i / numTicksY)
             const y = getY(p)
 
-            ctx.strokeStyle = i === 0 || i === numTicksY ? 'rgba(255, 255, 255, 0.3)' : 'rgba(255, 255, 255, 0.1)'
+            ctx.strokeStyle = i === 0 || i === numTicksY ? plot.border : plot.grid
             ctx.beginPath(); ctx.moveTo(MARGIN.left, y); ctx.lineTo(MARGIN.left + plotWidth, y); ctx.stroke()
 
-            ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)'
+            ctx.strokeStyle = plot.border
             ctx.beginPath(); ctx.moveTo(MARGIN.left - 5, y); ctx.lineTo(MARGIN.left, y); ctx.stroke()
 
-            ctx.fillStyle = 'rgba(255, 255, 255, 0.7)'
+            ctx.fillStyle = plot.muted
             ctx.fillText(p.toFixed(0), MARGIN.left - 8, y)
         }
 
@@ -116,7 +121,7 @@ export function FFTWindow(): React.ReactElement | null {
         const fs = fftSettings.fs || cursorRange?.fs || sampleRate
         const fMin = fftSettings.shift ? -fs / 2 : 0
         const fMax = fftSettings.shift ? fs / 2 : fs
-        const numTicksX = 10
+        const numTicksX = Math.max(2, Math.min(10, Math.floor(plotWidth / 200) * 2))
 
         ctx.textAlign = 'center'
         ctx.textBaseline = 'top'
@@ -125,18 +130,22 @@ export function FFTWindow(): React.ReactElement | null {
             const f = fMin + (fMax - fMin) * norm
             const x = getX(norm)
 
-            ctx.strokeStyle = i === 0 || i === numTicksX ? 'rgba(255, 255, 255, 0.3)' : 'rgba(255, 255, 255, 0.1)'
+            ctx.strokeStyle = i === 0 || i === numTicksX ? plot.border : plot.grid
             ctx.beginPath(); ctx.moveTo(x, MARGIN.top); ctx.lineTo(x, MARGIN.top + plotHeight); ctx.stroke()
 
-            ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)'
+            ctx.strokeStyle = plot.border
             ctx.beginPath(); ctx.moveTo(x, MARGIN.top + plotHeight); ctx.lineTo(x, MARGIN.top + plotHeight + 5); ctx.stroke()
 
-            ctx.fillStyle = 'rgba(255, 255, 255, 0.7)'
+            ctx.fillStyle = plot.muted
             ctx.fillText(formatFrequency(f), x, MARGIN.top + plotHeight + 8)
         }
 
-        // Data Plot
-        ctx.strokeStyle = '#00d4aa'
+        // Keep out-of-range bins out of the frequency labels.
+        ctx.save()
+        ctx.beginPath()
+        ctx.rect(MARGIN.left, MARGIN.top, plotWidth, plotHeight)
+        ctx.clip()
+        ctx.strokeStyle = powerGradient(ctx, colorMap, MARGIN.top, plotHeight)
         ctx.lineWidth = 1.5
         ctx.beginPath()
         for (let i = 0; i < n; i++) {
@@ -146,6 +155,7 @@ export function FFTWindow(): React.ReactElement | null {
             else ctx.lineTo(x, y)
         }
         ctx.stroke()
+        ctx.restore()
 
         // Cursors
         if (fftCursors.enabled) {
@@ -154,12 +164,12 @@ export function FFTWindow(): React.ReactElement | null {
             // Vertical Cursors
             const renderVCursor = (v: number, label: string) => {
                 const x = getX(v)
-                ctx.strokeStyle = '#4dabf7'
+                ctx.strokeStyle = plot.accent
                 ctx.setLineDash([4, 4])
                 ctx.beginPath(); ctx.moveTo(x, MARGIN.top); ctx.lineTo(x, MARGIN.top + plotHeight); ctx.stroke()
                 ctx.setLineDash([])
 
-                ctx.fillStyle = '#4dabf7'
+                ctx.fillStyle = plot.accent
                 ctx.textAlign = 'center'
                 ctx.fillText(label, x, MARGIN.top - 15)
             }
@@ -169,12 +179,12 @@ export function FFTWindow(): React.ReactElement | null {
             // Horizontal Cursors
             const renderHCursor = (h: number, label: string) => {
                 const y = MARGIN.top + h * plotHeight
-                ctx.strokeStyle = '#ff6b6b'
+                ctx.strokeStyle = plot.error
                 ctx.setLineDash([4, 4])
                 ctx.beginPath(); ctx.moveTo(MARGIN.left, y); ctx.lineTo(MARGIN.left + plotWidth, y); ctx.stroke()
                 ctx.setLineDash([])
 
-                ctx.fillStyle = '#ff6b6b'
+                ctx.fillStyle = plot.error
                 ctx.textAlign = 'left'
                 ctx.textBaseline = 'middle'
                 ctx.fillText(label, MARGIN.left + plotWidth + 8, y)
@@ -183,10 +193,14 @@ export function FFTWindow(): React.ReactElement | null {
             renderHCursor(fftCursors.h2, 'H2')
         }
 
-    }, [fftResult, fftSettings, fftCursors, cursorRange, sampleRate])
+    }, [fftResult, fftSettings, fftCursors, cursorRange, sampleRate, colorMap])
 
     useEffect(() => {
-        drawPlot()
+        const canvas = canvasRef.current
+        if (!canvas) return
+        const observer = new ResizeObserver(drawPlot)
+        observer.observe(canvas)
+        return () => observer.disconnect()
     }, [drawPlot])
 
     const handleMouseDown = (e: React.MouseEvent) => {
@@ -246,11 +260,11 @@ export function FFTWindow(): React.ReactElement | null {
     const p2 = maxP - fftCursors.h2 * (maxP - minP)
 
     return (
-        <div style={containerStyle}>
-            <div style={headerStyle}>
+        <div className="analysis-window">
+            <div className="analysis-header">
                 <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-                    <h3 style={{ margin: 0, fontSize: 16 }}>FFT Analysis</h3>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, cursor: 'pointer' }}>
+                    <h3>FFT Analysis</h3>
+                    <label className="check-field">
                         <input
                             type="checkbox"
                             checked={fftCursors.enabled}
@@ -262,8 +276,8 @@ export function FFTWindow(): React.ReactElement | null {
                 {!cursorRange && <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>Waiting for cursor selection...</span>}
             </div>
 
-            <div style={bodyStyle}>
-                <div style={plotContainerStyle}>
+            <div className="analysis-body">
+                <div className="analysis-plot">
                     <canvas
                         ref={canvasRef}
                         style={{ width: '100%', height: '100%', cursor: dragTarget ? 'grabbing' : 'auto' }}
@@ -274,21 +288,20 @@ export function FFTWindow(): React.ReactElement | null {
                     />
                 </div>
 
-                <div style={sidebarStyle}>
-                    <div style={sidebarSectionStyle}>
-                        <label style={labelStyle}>FFT Bins</label>
-                        <div style={{ fontSize: 12, fontFamily: 'var(--font-mono)', color: 'var(--text)', padding: '6px 8px', background: 'var(--bg3)', border: '1px solid var(--border)', borderRadius: 4 }}>
+                <div className="analysis-sidebar">
+                    <div className="analysis-field">
+                        <label className="analysis-label">FFT Bins</label>
+                        <div style={{ fontSize: 12, fontFamily: 'var(--font-mono)', color: 'var(--text)', padding: '6px 8px', background: 'var(--raised)', border: '1px solid var(--border)', borderRadius: 4 }}>
                             {fftResult ? fftResult.data.length : '—'}
                             <span style={{ color: 'var(--text-muted)', marginLeft: 6, fontSize: 11 }}>auto</span>
                         </div>
                     </div>
 
-                    <div style={sidebarSectionStyle}>
-                        <label style={labelStyle}>Window</label>
+                    <div className="analysis-field">
+                        <label className="analysis-label">Window</label>
                         <select
                             value={fftSettings.window}
                             onChange={e => setFFTSettings({ window: e.target.value as any })}
-                            style={selectStyle}
                         >
                             <option value="none">None (Rectangular)</option>
                             <option value="hann">Hann</option>
@@ -297,8 +310,8 @@ export function FFTWindow(): React.ReactElement | null {
                         </select>
                     </div>
 
-                    <div style={sidebarSectionStyle}>
-                        <label style={checkboxLabelStyle}>
+                    <div className="analysis-field">
+                        <label className="check-field">
                             <input
                                 type="checkbox"
                                 checked={fftSettings.shift}
@@ -308,43 +321,42 @@ export function FFTWindow(): React.ReactElement | null {
                         </label>
                     </div>
 
-                    <div style={sidebarSectionStyle}>
-                        <label style={labelStyle}>Scale</label>
-                        <div style={btnGroupStyle}>
+                    <div className="analysis-field">
+                        <label className="analysis-label">Scale</label>
+                        <div className="button-group">
                             <button
                                 onClick={() => setFFTSettings({ scale: 'log' })}
-                                style={{ ...toggleBtnStyle, background: fftSettings.scale === 'log' ? 'var(--accent)' : 'var(--bg3)' }}
+                                aria-pressed={fftSettings.scale === 'log'}
                             >Log (dB)</button>
                             <button
                                 onClick={() => setFFTSettings({ scale: 'abs' })}
-                                style={{ ...toggleBtnStyle, background: fftSettings.scale === 'abs' ? 'var(--accent)' : 'var(--bg3)' }}
+                                aria-pressed={fftSettings.scale === 'abs'}
                             >Abs</button>
                         </div>
                     </div>
 
-                    <div style={sidebarSectionStyle}>
-                        <label style={labelStyle}>Sample Rate (Hz)</label>
+                    <div className="analysis-field">
+                        <label className="analysis-label">Sample Rate (Hz)</label>
                         <NumericInput aria-label="FFT sample rate (Hz)" positive commitOnBlur
                             value={fftSettings.fs || cursorRange?.fs || sampleRate}
                             onValueChange={fs => setFFTSettings({ fs })}
-                            style={inputStyle}
                         />
                     </div>
 
                     {fftCursors.enabled && (
-                        <div style={{ ...sidebarSectionStyle, marginTop: 12, borderTop: '1px solid var(--border)', paddingTop: 12 }}>
-                            <label style={labelStyle}>Measurements</label>
-                            <div style={measBlockStyle}>
-                                <div style={statRowStyle}><span>V1:</span> <span>{formatFrequency(f1)}</span></div>
-                                <div style={statRowStyle}><span>V2:</span> <span>{formatFrequency(f2)}</span></div>
-                                <div style={{ ...statRowStyle, color: 'var(--accent)' }}>
+                        <div className="analysis-field" style={{ borderTop: '1px solid var(--border)', paddingTop: 12 }}>
+                            <label className="analysis-label">Measurements</label>
+                            <div className="measurements">
+                                <div className="info-row"><span>V1:</span> <span>{formatFrequency(f1)}</span></div>
+                                <div className="info-row"><span>V2:</span> <span>{formatFrequency(f2)}</span></div>
+                                <div className="info-row" style={{ color: 'var(--accent)' }}>
                                     <span>ΔV:</span> <span>{formatFrequency(Math.abs(f1 - f2))}</span>
                                 </div>
                             </div>
-                            <div style={measBlockStyle}>
-                                <div style={statRowStyle}><span>H1:</span> <span>{p1.toFixed(1)} {isLog ? 'dB' : ''}</span></div>
-                                <div style={statRowStyle}><span>H2:</span> <span>{p2.toFixed(1)} {isLog ? 'dB' : ''}</span></div>
-                                <div style={{ ...statRowStyle, color: 'var(--accent)' }}>
+                            <div className="measurements">
+                                <div className="info-row"><span>H1:</span> <span>{p1.toFixed(1)} {isLog ? 'dB' : ''}</span></div>
+                                <div className="info-row"><span>H2:</span> <span>{p2.toFixed(1)} {isLog ? 'dB' : ''}</span></div>
+                                <div className="info-row" style={{ color: 'var(--accent)' }}>
                                     <span>ΔH:</span> <span>{Math.abs(p1 - p2).toFixed(1)} {isLog ? 'dB' : ''}</span>
                                 </div>
                             </div>
@@ -352,12 +364,12 @@ export function FFTWindow(): React.ReactElement | null {
                     )}
 
                     {fftResult && (
-                        <div style={{ ...sidebarSectionStyle, marginTop: 'auto', borderTop: '1px solid var(--border)', paddingTop: 12 }}>
-                            <div style={statRowStyle}>
+                        <div className="analysis-field analysis-stats">
+                            <div className="info-row">
                                 <span>Max:</span>
                                 <span>{fftResult.maxPower.toFixed(1)} {fftSettings.scale === 'log' ? 'dB' : ''}</span>
                             </div>
-                            <div style={statRowStyle}>
+                            <div className="info-row">
                                 <span>Min:</span>
                                 <span>{fftResult.minPower.toFixed(1)} {fftSettings.scale === 'log' ? 'dB' : ''}</span>
                             </div>
@@ -367,122 +379,4 @@ export function FFTWindow(): React.ReactElement | null {
             </div>
         </div>
     )
-}
-
-const containerStyle: React.CSSProperties = {
-    width: '100vw',
-    height: '100vh',
-    background: 'var(--bg1)',
-    display: 'flex',
-    flexDirection: 'column',
-    overflow: 'hidden'
-}
-
-const headerStyle: React.CSSProperties = {
-    padding: '12px 20px',
-    borderBottom: '1px solid var(--border)',
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    background: 'var(--bg2)'
-}
-
-const bodyStyle: React.CSSProperties = {
-    flex: 1,
-    display: 'flex',
-    overflow: 'hidden'
-}
-
-const plotContainerStyle: React.CSSProperties = {
-    flex: 1,
-    background: '#0a0e14',
-    position: 'relative',
-}
-
-const sidebarStyle: React.CSSProperties = {
-    width: 260,
-    background: 'var(--bg2)',
-    borderLeft: '1px solid var(--border)',
-    padding: 20,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 16,
-    overflowY: 'auto'
-}
-
-const sidebarSectionStyle: React.CSSProperties = {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 8
-}
-
-const labelStyle: React.CSSProperties = {
-    fontSize: 11,
-    fontWeight: 600,
-    color: 'var(--text-muted)',
-    textTransform: 'uppercase',
-    letterSpacing: '0.05em'
-}
-
-const selectStyle: React.CSSProperties = {
-    width: '100%',
-    background: 'var(--bg3)',
-    border: '1px solid var(--border)',
-    color: 'var(--text)',
-    padding: '6px 8px',
-    borderRadius: 4,
-    outline: 'none'
-}
-
-const inputStyle: React.CSSProperties = {
-    width: '100%',
-    background: 'var(--bg3)',
-    border: '1px solid var(--border)',
-    color: 'var(--text)',
-    padding: '6px 8px',
-    borderRadius: 4,
-    outline: 'none',
-    fontFamily: 'var(--font-mono)',
-    fontSize: 12
-}
-
-const checkboxLabelStyle: React.CSSProperties = {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 8,
-    fontSize: 13,
-    cursor: 'pointer'
-}
-
-const btnGroupStyle: React.CSSProperties = {
-    display: 'flex',
-    gap: 4
-}
-
-const toggleBtnStyle: React.CSSProperties = {
-    flex: 1,
-    border: '1px solid var(--border)',
-    color: 'var(--text)',
-    padding: '6px 0',
-    borderRadius: 4,
-    cursor: 'pointer',
-    fontSize: 12,
-    fontWeight: 500
-}
-
-const statRowStyle: React.CSSProperties = {
-    display: 'flex',
-    justifyContent: 'space-between',
-    fontSize: 12,
-    fontFamily: 'var(--font-mono)',
-    color: 'var(--text-muted)'
-}
-
-const measBlockStyle: React.CSSProperties = {
-    background: 'var(--bg3)',
-    padding: 8,
-    borderRadius: 4,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 4
 }

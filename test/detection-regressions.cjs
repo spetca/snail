@@ -265,3 +265,44 @@ test('interleaved channels have separate persisted review projects', async t => 
   assert.equal(second.source.channel, 1)
   assert.notEqual(first.proposals[0].id, second.proposals[0].id)
 })
+
+test('occupied bandwidth retains 55 MSps short wideband bursts despite weak spectral skirts', () => {
+  const n = 512, count = 160, rate = 55e6
+  const data = new Float32Array(n * count).fill(-100)
+  for (let frame = 20; frame < 140; ++frame) {
+    data.fill(-70, frame * n + 180, frame * n + 250)
+    data.fill(-30, frame * n + 202, frame * n + 228)
+  }
+  const scan = (bandwidthMode, chunkRows) => {
+    const events = [], detector = new SpectralDetector({ ...config, fftSize: n, bandwidthMode,
+      minPulseWidthSeconds: .0005, maxPulseWidthSeconds: .0008,
+      minBandwidthHz: 2.5e6, maxBandwidthHz: 3e6 }, rate, 0, count * 256, e => events.push(e))
+    for (let row = 0; row < count; row += chunkRows) detector.push(row * 256, data.subarray(row * n, Math.min(count, row + chunkRows) * n))
+    detector.finish(); return events
+  }
+  assert.equal(scan('threshold', count).length, 0, 'Full skirt extent exceeds the bandwidth filter')
+  const result = scan('occupied', count)
+  assert.equal(result.length, 1)
+  assert.equal(result[0].sampleCount, 121 * 256)
+  assert.equal(result[0].freqUpperEdge - result[0].freqLowerEdge, 26 * rate / n)
+  assert.deepEqual(scan('occupied', 7), result, 'Energy accumulation must survive FFT tile boundaries')
+  assert.throws(() => new SpectralDetector({ ...config, bandwidthMode: 'invalid' }, rate, 0, 1000, () => {}), /bandwidth/)
+})
+
+test('occupied energy survives split/merge tracks without counting weak skirts as bandwidth', () => {
+  const data = new Float32Array(128 * 12).fill(-100)
+  for (let frame = 0; frame < 12; ++frame) {
+    data.fill(-40, frame * 128 + 40, frame * 128 + 44)
+    data.fill(-40, frame * 128 + 50, frame * 128 + 54)
+    if (frame >= 4 && frame < 8) data.fill(-75, frame * 128 + 20, frame * 128 + 70)
+  }
+  const scan = chunkRows => {
+    const result = [], detector = new SpectralDetector({ ...config, bandwidthMode: 'occupied' }, 128000, 0, 768, e => result.push(e))
+    for (let row = 0; row < 12; row += chunkRows) detector.push(row * 64, data.subarray(row * 128, (row + chunkRows) * 128))
+    detector.finish(); return result
+  }
+  const result = scan(12)
+  assert.equal(result.length, 1)
+  assert.equal(result[0].freqUpperEdge - result[0].freqLowerEdge, 14000)
+  assert.deepEqual(scan(1), result)
+})

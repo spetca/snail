@@ -121,7 +121,7 @@ export function ScrollBar({
         width: thumbSize,
         height: BAR_SIZE - 2,
         borderRadius: 4,
-        background: hovered || dragging ? 'var(--text-dim)' : 'var(--surface)',
+        background: hovered || dragging ? 'var(--text-dim)' : 'var(--border)',
         cursor: dragging ? 'grabbing' : 'grab',
         transition: dragging ? 'none' : 'background 0.15s'
       }
@@ -132,7 +132,7 @@ export function ScrollBar({
         width: BAR_SIZE - 2,
         height: thumbSize,
         borderRadius: 4,
-        background: hovered || dragging ? 'var(--text-dim)' : 'var(--surface)',
+        background: hovered || dragging ? 'var(--text-dim)' : 'var(--border)',
         cursor: dragging ? 'grabbing' : 'grab',
         transition: dragging ? 'none' : 'background 0.15s'
       }
@@ -142,7 +142,7 @@ export function ScrollBar({
       ref={trackRef}
       style={{
         ...trackStyle,
-        background: 'var(--bg0)'
+        background: 'var(--canvas)'
       }}
       onClick={handleTrackClick}
       onWheel={handleWheel}

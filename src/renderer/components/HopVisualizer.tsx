@@ -1,3 +1,4 @@
+import { plotTheme } from '../styles/theme'
 import React, { useEffect, useRef, useCallback } from 'react'
 import type { PulseRecord } from '../../shared/sample-formats'
 
@@ -7,12 +8,6 @@ interface Props {
 }
 
 // ── Drawing utilities ──────────────────────────────────────────────────────
-
-const BG   = '#0a0e14'
-const GRID = '#1a2030'
-const AXIS = '#2d3748'
-const TEXT = '#5a6a7a'
-const ACCENT = '#4fc3f7'
 
 type Margin = { top: number; right: number; bottom: number; left: number }
 
@@ -24,7 +19,7 @@ function setupCanvas(canvas: HTMLCanvasElement): [CanvasRenderingContext2D, numb
   canvas.height = h * dpr
   const ctx = canvas.getContext('2d')!
   ctx.scale(dpr, dpr)
-  ctx.fillStyle = BG
+  ctx.fillStyle = plotTheme().canvas
   ctx.fillRect(0, 0, w, h)
   return [ctx, w, h]
 }
@@ -40,8 +35,9 @@ function drawGridAndAxes(
   const pw = w - m.left - m.right
   const ph = h - m.top - m.bottom
 
+  const plot = plotTheme()
   // Grid lines
-  ctx.strokeStyle = GRID
+  ctx.strokeStyle = plot.grid
   ctx.lineWidth = 1
   for (const { pos } of yLabels) {
     ctx.beginPath()
@@ -57,7 +53,7 @@ function drawGridAndAxes(
   }
 
   // Axes
-  ctx.strokeStyle = AXIS
+  ctx.strokeStyle = plot.border
   ctx.lineWidth = 1
   ctx.beginPath()
   ctx.moveTo(m.left, m.top)
@@ -66,8 +62,8 @@ function drawGridAndAxes(
   ctx.stroke()
 
   // Labels
-  ctx.fillStyle = TEXT
-  ctx.font = '9px "JetBrains Mono", monospace'
+  ctx.fillStyle = plot.muted
+  ctx.font = plot.font
   ctx.textAlign = 'right'
   for (const { pos, label } of yLabels) {
     ctx.fillText(label, m.left - 4, pos + 3)
@@ -78,9 +74,9 @@ function drawGridAndAxes(
   }
 
   // Title
-  ctx.fillStyle = '#3a4a5a'
+  ctx.fillStyle = plot.text
   ctx.textAlign = 'left'
-  ctx.font = '10px sans-serif'
+  ctx.font = plot.font
   ctx.fillText(title, m.left + 2, m.top - 4)
 }
 
@@ -137,7 +133,7 @@ function FreqTimePlot({ pulses }: { pulses: PulseRecord[] }) {
     const allFreqsHz = pulses.map(p => p.centerFrequencyHz)
 
     // Connect hops with thin lines
-    ctx.strokeStyle = 'rgba(79,195,247,0.2)'
+    ctx.strokeStyle = plotTheme().accent + '33'
     ctx.lineWidth = 1
     ctx.beginPath()
     pulses.forEach((p, i) => {
@@ -171,6 +167,7 @@ function PRITimeline({ pulses }: { pulses: PulseRecord[] }) {
   const draw = useCallback(() => {
     const canvas = ref.current
     if (!canvas) return
+    const plot = plotTheme()
     const [ctx, w, h] = setupCanvas(canvas)
     const m: Margin = { top: 22, right: 12, bottom: 28, left: 64 }
     const pw = w - m.left - m.right
@@ -178,8 +175,8 @@ function PRITimeline({ pulses }: { pulses: PulseRecord[] }) {
 
     const priPulses = pulses.filter(p => p.priSecs >= 0)
     if (priPulses.length === 0) {
-      ctx.fillStyle = TEXT
-      ctx.font = '11px sans-serif'
+      ctx.fillStyle = plot.muted
+      ctx.font = plot.font
       ctx.textAlign = 'center'
       ctx.fillText('Need ≥ 2 pulses for PRI', w / 2, h / 2)
       return
@@ -204,7 +201,7 @@ function PRITimeline({ pulses }: { pulses: PulseRecord[] }) {
 
     // Mean PRI reference line
     const meanY = toY(meanPri)
-    ctx.strokeStyle = 'rgba(255,193,7,0.5)'
+    ctx.strokeStyle = plot.signal + '80'
     ctx.lineWidth = 1
     ctx.setLineDash([4, 3])
     ctx.beginPath()
@@ -214,13 +211,13 @@ function PRITimeline({ pulses }: { pulses: PulseRecord[] }) {
     ctx.setLineDash([])
 
     // Mean label
-    ctx.fillStyle = 'rgba(255,193,7,0.7)'
-    ctx.font = '9px monospace'
+    ctx.fillStyle = plot.signal + 'b3'
+    ctx.font = plot.font
     ctx.textAlign = 'left'
     ctx.fillText(`μ=${meanPri.toFixed(1)}µs`, m.left + 3, meanY - 3)
 
     // PRI dots
-    ctx.fillStyle = '#ffd54f'
+    ctx.fillStyle = plot.signal
     for (let i = 0; i < priPulses.length; i++) {
       const x = toX(priPulses[i].startTimeSecs)
       const y = toY(priUs[i])
@@ -298,6 +295,7 @@ function PRIHistogram({ pulses }: { pulses: PulseRecord[] }) {
   const draw = useCallback(() => {
     const canvas = ref.current
     if (!canvas) return
+    const plot = plotTheme()
     const [ctx, w, h] = setupCanvas(canvas)
     const m: Margin = { top: 22, right: 12, bottom: 28, left: 44 }
     const pw = w - m.left - m.right
@@ -305,8 +303,8 @@ function PRIHistogram({ pulses }: { pulses: PulseRecord[] }) {
 
     const priPulses = pulses.filter(p => p.priSecs >= 0)
     if (priPulses.length === 0) {
-      ctx.fillStyle = TEXT
-      ctx.font = '11px sans-serif'
+      ctx.fillStyle = plot.muted
+      ctx.font = plot.font
       ctx.textAlign = 'center'
       ctx.fillText('Need ≥ 2 pulses for PRI', w / 2, h / 2)
       return
@@ -338,7 +336,7 @@ function PRIHistogram({ pulses }: { pulses: PulseRecord[] }) {
       if (counts[bi] === 0) continue
       const x = m.left + (bi / numBins) * pw
       const y = m.top + ph - (counts[bi] / maxCount) * ph
-      ctx.fillStyle = counts[bi] === maxCount ? '#ffd54f' : 'rgba(255,213,79,0.5)'
+      ctx.fillStyle = counts[bi] === maxCount ? plot.signal : plot.signal + '80'
       ctx.fillRect(x, y, barW, m.top + ph - y)
     }
   }, [pulses])
@@ -367,7 +365,7 @@ function StatsStrip({ pulses }: { pulses: PulseRecord[] }) {
 
   const stat = (label: string, value: string) => (
     <div key={label} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-      <span style={{ color: 'var(--text-dim)', fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.06em' }}>{label}</span>
+      <span style={{ color: 'var(--text-dim)', fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.06em' }}>{label}</span>
       <span style={{ color: 'var(--text)', fontSize: 13, fontFamily: 'var(--font-mono)', fontWeight: 500 }}>{value}</span>
     </div>
   )
@@ -376,7 +374,7 @@ function StatsStrip({ pulses }: { pulses: PulseRecord[] }) {
     <div style={{
       display: 'flex', gap: 24, padding: '8px 14px',
       borderBottom: '1px solid var(--border)',
-      background: 'var(--bg3)', flexShrink: 0, flexWrap: 'wrap'
+      background: 'var(--raised)', flexShrink: 0, flexWrap: 'wrap'
     }}>
       {stat('Pulses', `${pulses.length}`)}
       {stat('Hop freqs ~', `${distinctFreqs}`)}
@@ -403,10 +401,10 @@ export function HopVisualizer({ pulses, sampleRate }: Props): React.ReactElement
         background: 'var(--border)',
         overflow: 'hidden'
       }}>
-        <div style={{ background: BG, overflow: 'hidden' }}><FreqTimePlot pulses={pulses} /></div>
-        <div style={{ background: BG, overflow: 'hidden' }}><PRITimeline pulses={pulses} /></div>
-        <div style={{ background: BG, overflow: 'hidden' }}><FreqHistogram pulses={pulses} /></div>
-        <div style={{ background: BG, overflow: 'hidden' }}><PRIHistogram pulses={pulses} /></div>
+        <div style={{ background: 'var(--canvas)', overflow: 'hidden' }}><FreqTimePlot pulses={pulses} /></div>
+        <div style={{ background: 'var(--canvas)', overflow: 'hidden' }}><PRITimeline pulses={pulses} /></div>
+        <div style={{ background: 'var(--canvas)', overflow: 'hidden' }}><FreqHistogram pulses={pulses} /></div>
+        <div style={{ background: 'var(--canvas)', overflow: 'hidden' }}><PRIHistogram pulses={pulses} /></div>
       </div>
     </div>
   )

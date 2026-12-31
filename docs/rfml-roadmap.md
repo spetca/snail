@@ -4,7 +4,7 @@ Working plan — September 5, 2026. This is the current product and reliability 
 
 The product goal: open an unfamiliar recording, discover its transmissions, understand their structure, label a few examples, find related signals across recordings, and export a reproducible training dataset. Every exported example should lead back to the original samples, the analyst's evidence, and the processing recipe that produced it.
 
-The first flagship workflow should be **“label one burst, find more like it, review the matches, export a dataset.”** It connects the existing spectrogram, correlation, annotations, feature extractor, and classifier into something useful before requiring a large new model.
+The first flagship workflow should be **“label one burst, find more like it, review the matches, export a dataset.”** It connects the spectrogram, correlation and annotations. The experimental classifier is disabled in the desktop app pending validation.
 
 ## 1. Reliability audit
 
@@ -32,7 +32,7 @@ The original cursor crash was reproduced by rendering the pre-change panel: `Ref
 The follow-up implementation adds:
 
 - A new recording ID for every successful open, including reopening the same path. Main-process IPC checks the ID before work starts and before returning results. Late feature-export dialogs also recheck before writing. Renderer jobs reject old results, and overlapping opens cannot repopulate a newer view.
-- Native FFT, spectrogram, correlation, and pulse workers retain a shared immutable source reference. A new source is published only after it opens successfully. Recording changes reset playback, selections, annotations, classification results, correlation, and export dialogs; analysis windows close so their old DSP state cannot operate on the new source. Application preferences and the loaded classifier remain available.
+- Native FFT, spectrogram, correlation, and pulse workers retain a shared immutable source reference. A new source is published only after it opens successfully. Recording changes reset playback, selections, annotations, correlation, and export dialogs; analysis windows close so their old DSP state cannot operate on the new source. Application preferences remain available.
 - A physical selection model in sample indices and baseband Hz. Cursor pixels are derived from it. Scrolling, zooming, FFT-size changes, fitting, resizing, and cursor visibility preserve that selection. Viewport changes no longer send redundant selection FFT updates.
 - Capture-aware annotation rendering and writing. Imported SigMF edges default to RF; boxes are drawn at the appropriate baseband frequency for each intersected capture. New selections crossing capture boundaries are saved as separate segments. Missing capture frequency is treated as unknown/baseband, not inherited from an earlier segment.
 - An explicit **Imported frequency bounds → Legacy Snail (baseband)** option. It changes interpretation without guessing from numeric values. The annotation dialog explains that saving in legacy mode converts existing frequency annotations to RF. Saving returns the complete metadata to the UI and restores RF interpretation.

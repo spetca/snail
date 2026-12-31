@@ -1,6 +1,6 @@
 // Capture the real renderer, IPC handlers, and native DSP using a disposable synthetic recording.
 // Run after npm run build and building the native addon: npm run screenshots
-const { app, BrowserWindow } = require('electron')
+const { app, BrowserWindow, dialog } = require('electron')
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), assert = require('node:assert/strict')
 const root = path.resolve(__dirname, '..')
 const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'snail-readme-'))
@@ -44,7 +44,7 @@ function recording() {
 
 app.whenReady().then(async()=>{
   const filename = recording()
-  require('../src/main/ipc-handlers.ts').registerIpcHandlers()
+  require('../src/main/ipc-handlers.ts').registerIpcHandlers(event => event.senderFrame === event.sender.mainFrame)
   const {buildSync} = require('esbuild')
   const bundle = buildSync({stdin:{contents:`
     import React from 'react'; import {createRoot} from 'react-dom/client';
@@ -60,9 +60,9 @@ app.whenReady().then(async()=>{
       createRoot(document.getElementById('root')).render(<ErrorBoundary><App/></ErrorBoundary>);
     })();
   `,resolveDir:root,loader:'tsx'},bundle:true,write:false,platform:'browser',format:'iife',define:{'process.env.NODE_ENV':'"production"'}}).outputFiles[0].text
-  const css=fs.readFileSync(path.join(root,'src/renderer/styles/global.css'),'utf8').split('\n').filter(line=>!line.startsWith('@import')).join('\n')
-  fs.writeFileSync(path.join(temporary,'index.html'),`<html><head><style>${css}</style></head><body><div id="root"></div><script>${bundle.replace(/<\/script/gi,'<\\/script')}</script></body></html>`)
-  const win=new BrowserWindow({width:1680,height:1120,show:false,webPreferences:{preload:path.join(root,'out/preload/index.js'),offscreen:true,backgroundThrottling:false}})
+  const css = require('node:url').pathToFileURL(path.join(root, 'src/renderer/styles/global.css')).href
+  fs.writeFileSync(path.join(temporary,'index.html'),`<!doctype html><html><head><link rel="stylesheet" href="${css}"></head><body><div id="root"></div><script>${bundle.replace(/<\/script/gi,'<\\/script')}</script></body></html>`)
+  const win=new BrowserWindow({width:1440,height:960,show:false,frame:false,webPreferences:{preload:path.join(root,'out/preload/index.js'),offscreen:true,backgroundThrottling:false}})
   const js=script=>win.webContents.executeJavaScript(script)
   await win.loadFile(path.join(temporary,'index.html'))
   const until=async(predicate)=>{for(let i=0;i<100;i++){if(await js(predicate))return;await pause(100)}throw new Error('Timed out: '+predicate)}
@@ -73,7 +73,9 @@ app.whenReady().then(async()=>{
     assert.deepEqual(await js('window.errors'),[])
     assert.equal(await js(`document.getElementById('root').textContent.includes('Something went wrong')`),false)
     const destination=path.join(root,'pics/features');fs.mkdirSync(destination,{recursive:true})
-    fs.writeFileSync(path.join(destination,name+'.jpg'),(await win.webContents.capturePage()).toJPEG(90))
+    const image = await win.webContents.capturePage()
+    fs.writeFileSync(path.join(destination,name+'.jpg'),image.toJPEG(90))
+    if (name === 'overview') fs.writeFileSync(path.join(root,'pics/snail.png'),image.toPNG())
     console.log('Captured '+name+'.jpg')
   }
   const click=async label=>{await js(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent===${JSON.stringify(label)}).click()`);await pause(120)}
@@ -83,7 +85,22 @@ app.whenReady().then(async()=>{
   // Physical cursor selection around one known FSK-like fixture burst.
   await js(`window.store.getState().focusProposal({id:'inspection',sampleStart:25600,sampleCount:24320,freqLowerEdge:48000,freqUpperEdge:56000})`)
   await fit()
+  await js(`document.querySelector('[aria-label="Settings"]').click();
+    document.querySelector('#settings input[value="ember"]').click()`)
+  await until(`document.querySelector('#settings [role="status"]').textContent === 'Saved locally'`)
+  await save('settings')
+  await js(`document.querySelector('[aria-label="Close settings"]').click()`)
+
   await save('overview')
+
+  // Review a copy while keeping the native recording and its original metadata intact.
+  const original = filename.replace('.sigmf-data','.sigmf-meta')
+  const bytes = fs.readFileSync(original)
+  const alternate = path.join(temporary,'reviewed.sigmf-meta')
+  fs.writeFileSync(alternate, bytes)
+  dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [alternate] })
+  await click('Open Metadata')
+  await until('!!window.store.getState().fileInfo.alternateMetadataPath && !!window.store.getState().eventProject')
   await click('Detect & label')
   await fit()
   await select('Scan range','recording')
@@ -111,10 +128,19 @@ app.whenReady().then(async()=>{
   await select('Dataset contents','channelized')
   await js(`document.querySelector('[aria-label="Dataset export"]').scrollIntoView({block:'end'})`)
   await save('dataset')
+  assert.deepEqual(fs.readFileSync(original), bytes)
+  assert.equal(JSON.parse(fs.readFileSync(alternate)).annotations.length, 6)
+  await click('Detect & label')
+  await fit()
+  await save('metadata')
+  await click('Use original')
+  await until('!window.store.getState().fileInfo.alternateMetadataPath && !!window.store.getState().eventProject')
+  assert.equal(await js('window.store.getState().eventProject.proposals.length'), 0)
+  assert.equal(await js('window.store.getState().annotations.length'), 0)
   // Dedicated analysis windows use the built production renderer/preload and real native IPC.
   const { IPC } = require('../src/shared/ipc-channels.ts')
   const analysisShot = async (kind, range, ready) => {
-    const analysis = new BrowserWindow({width:1100,height:820,show:false,backgroundColor:'#0a0e14',webPreferences:{
+    const analysis = new BrowserWindow({width:1100,height:820,show:false,frame:false,backgroundColor:'#1e1e1e',webPreferences:{
       preload:path.join(root,'out/preload/index.js'),offscreen:true,backgroundThrottling:false}})
     await analysis.loadFile(path.join(root,'out/renderer/index.html'),{query:{window:kind}})
     await pause(250)
@@ -129,6 +155,20 @@ app.whenReady().then(async()=>{
     await pause(350)
     fs.writeFileSync(path.join(root,'pics/features',kind+'.jpg'),(await analysis.webContents.capturePage()).toJPEG(90))
     console.log('Captured '+kind+'.jpg')
+    // The palette must also update in already-open analysis windows without a new selection.
+    const warmPixels = () => analysis.webContents.executeJavaScript(`(() => {
+      const c=document.querySelector('.analysis-plot canvas')
+      const pixels=c.getContext('2d').getImageData(0,0,c.width,c.height).data
+      let count=0
+      for(let i=0;i<pixels.length;i+=4) if(pixels[i]>pixels[i+2]+50) count++
+      return count
+    })()`)
+    const ember = await warmPixels()
+    assert.ok(ember > 1000, kind + ' must render Ember')
+    await js("window.snailAPI.setColorMap('grayscale')")
+    for(let i=0;i<30 && await warmPixels() > ember / 2;i++) await pause(60)
+    assert.ok(await warmPixels() < ember / 2, kind + ' must respond to palette changes')
+    await js("window.snailAPI.setColorMap('ember')")
     analysis.destroy()
   }
   const sourceId=await js('window.store.getState().fileInfo.recordingId')
@@ -147,5 +187,5 @@ app.whenReady().then(async()=>{
   fs.writeFileSync(qpskPath.replace('.sigmf-data','.sigmf-meta'),JSON.stringify({global:{'core:datatype':'cf32_le','core:sample_rate':256000,'core:version':'1.2.5'},captures:[{'core:sample_start':0,'core:frequency':433920000}],annotations:[]}))
   const qpskInfo=await js(`(async()=>{const info=await window.snailAPI.openFile(${JSON.stringify(qpskPath)});window.store.getState().setFileInfo(info);return info})()`)
   await analysisShot('constellation',{recordingId:qpskInfo.recordingId,start:0,length:32768,fs:256000},`document.body.textContent.includes('32,768')`)
-  win.destroy();fs.rmSync(temporary,{recursive:true,force:true});app.exit(0)
+  win.destroy();fs.rmSync(temporary,{recursive:true,force:true,maxRetries:5});app.exit(0)
 }).catch(error=>{console.error(error);console.error('Temporary artifacts:',temporary);app.exit(1)})

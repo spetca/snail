@@ -1,109 +1,131 @@
-name: Release
-
+name: Desktop checks and installers
 on:
+  pull_request:
   push:
-    tags:
-      - 'v*'
+    branches: ['**']
+    tags: ['v*']
+  workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  build:
-    strategy:
-      matrix:
-        include:
-          - os: macos-14          # Apple Silicon runner
-            platform: mac
-          - os: ubuntu-22.04
-            platform: linux
-
+  check:
+    name: Verify Snail on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-22.04]
+    env:
+      INSTALLERS: ${{ github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/develop' }}
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          node-version: 20
-          cache: npm
-
-      # ── Install native dependencies ──
-
-      - name: Install dependencies (macOS)
-        if: matrix.platform == 'mac'
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.11'
+      - name: Check package, lockfile and tag versions
+        shell: bash
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$version" = "$(node -p 'require("./package-lock.json").version')"
+          test "$version" = "$(node -p 'require("./package-lock.json").packages[""].version')"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then test "$GITHUB_REF_NAME" = "v$version"; fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Audit the locked dependency tree
+        run: npm audit --audit-level=high
+      - if: runner.os == 'macOS'
         run: brew install fftw liquid-dsp nlohmann-json pkg-config cmake
-
-      - name: Install dependencies (Linux)
-        if: matrix.platform == 'linux'
+      - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libfftw3-dev nlohmann-json3-dev cmake pkg-config xvfb
-          # liquid-dsp from source
-          git clone https://github.com/jgaeddert/liquid-dsp.git /tmp/liquid-dsp
-          cd /tmp/liquid-dsp
-          ./bootstrap.sh
-          ./configure
-          make -j$(nproc)
-          sudo make install
-          sudo ldconfig
-
-
-      # ── Build ──
-
-      - name: Install and build from source
-        run: ./install.sh
-
-      - name: Regression tests
+          sudo apt-get install -y libfftw3-dev libliquid-dev nlohmann-json3-dev cmake pkg-config xvfb xauth patchelf libfuse2
+      - name: Install locked dependencies and check the native reader
         run: |
-          npm test
-          npm run test:native
-
-      - name: GPU correctness and fallback (software driver)
-        if: matrix.platform == 'linux'
-        run: xvfb-run -a npm run test:gpu
+          python3 -m pip install numpy==2.2.6
+          ./install.sh
+      - name: Typecheck, build and test the renderer, datasets, native DSP, desktop and GPU
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            SNAIL_GPU_SOFTWARE=1 xvfb-run -a npm run verify
+          else
+            npm run verify
+          fi
+      - name: Exercise live palettes and annotation review on synthetic IQ
+        if: env.INSTALLERS == 'true' && runner.os == 'macOS'
+        run: npm run screenshots
+      - name: Build installers without publishing
+        if: env.INSTALLERS == 'true'
+        run: npm run dist
         env:
-          SNAIL_GPU_SOFTWARE: '1'
-
-      # ── Package & publish ──
-
-      - name: Package (macOS)
-        if: matrix.platform == 'mac'
-        run: npx electron-builder --mac --publish never
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Package (Linux)
-        if: matrix.platform == 'linux'
-        run: npx electron-builder --linux --publish never
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v4
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Verify and launch the read-only disk image
+        if: env.INSTALLERS == 'true' && runner.os == 'macOS'
+        run: bash packaging/test-dmg.sh
+      - name: Check dependencies on minimal Ubuntu
+        if: env.INSTALLERS == 'true' && runner.os == 'Linux'
+        run: docker run --rm -i -v "$PWD/dist:/installers:ro" ubuntu:24.04 sh -s < packaging/test-deb.sh
+      - name: Launch the AppImage and installed Debian package
+        if: env.INSTALLERS == 'true' && runner.os == 'Linux'
+        shell: bash
+        run: |
+          image="$PWD/dist/Snail-$VERSION-linux-x86_64.AppImage"
+          package="./dist/Snail-$VERSION-linux-amd64.deb"
+          chmod +x "$image"
+          (cd "$RUNNER_TEMP" && "$image" --appimage-extract > /dev/null)
+          cmp packaging/AppRun "$RUNNER_TEMP/squashfs-root/AppRun"
+          if grep -F -- '--no-sandbox' "$RUNNER_TEMP"/squashfs-root/*.desktop; then exit 1; fi
+          test -c /dev/fuse
+          unshare -Ur true
+          xvfb-run -a "$image" --smoke-test | grep -Fx "Snail package verified $VERSION"
+          test "$(dpkg-deb -f "$package" Architecture)" = amd64
+          sudo apt-get install -y "$package"
+          xvfb-run -a /usr/bin/snail --smoke-test | grep -Fx "Snail package verified $VERSION"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: env.INSTALLERS == 'true'
         with:
-          name: dist-${{ matrix.platform }}
+          name: installer-${{ matrix.os }}
           path: |
-            dist/*.dmg
-            dist/*.AppImage
-            dist/*.deb
-            dist/*.yml
-          if-no-files-found: ignore
+            dist/Snail-*.dmg
+            dist/Snail-*.AppImage
+            dist/Snail-*.deb
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
 
-  publish:
-    needs: build
-    runs-on: ubuntu-22.04
+  draft:
+    if: github.ref_type == 'tag'
+    needs: check
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          path: dist
+          pattern: installer-*
           merge-multiple: true
-
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: dist/*
-          generate_release_notes: true
+          path: release
+      - name: Verify the three installers and prepare a draft
+        working-directory: release
+        shell: bash
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          version=${GITHUB_REF_NAME#v}
+          files=("Snail-$version-mac-arm64.dmg" "Snail-$version-linux-x86_64.AppImage" "Snail-$version-linux-amd64.deb")
+          for file in "${files[@]}"; do test -s "$file"; done
+          sha256sum "${files[@]}" > SHA256SUMS
+          sha256sum --check SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
+            --title "Snail $GITHUB_REF_NAME" --generate-notes \
+            --notes "Apple silicon and Linux x64 builds. The Mac app is signed ad hoc and is not notarized. Verify downloads against SHA256SUMS." \
+            "${files[@]}" SHA256SUMS

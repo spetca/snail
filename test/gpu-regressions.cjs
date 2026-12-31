@@ -68,11 +68,22 @@ app.whenReady().then(async () => {
     renderer.resize(1024,512);
     window.snailAPI={computeFFTTile:async()=>new Float32Array(32768*2).fill(-42)};
     await renderer.loadTile('0_32768_32768',{recordingId:'test',startSample:0,fftSize:32768,stride:32768});
-    renderer.render({scrollOffset:0,fftSize:32768,stride:32768,powerMin:-100,powerMax:0,totalSamples:65536});
-    const result={cached:renderer.hasTile('0_32768_32768'),error:gl.getError(),gpu:!!renderer.gpu};
+    const params={scrollOffset:0,fftSize:32768,stride:32768,powerMin:-100,powerMax:0,totalSamples:65536};
+    const pixel=()=>{
+      const rgba=new Uint8Array(4);
+      gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,rgba);
+      return Array.from(rgba);
+    };
+    renderer.render(params);
+    const before=pixel();
+    renderer.render({...params,colorMap:'grayscale'});
+    const result={cached:renderer.hasTile('0_32768_32768'),error:gl.getError(),gpu:!!renderer.gpu,before,after:pixel()};
     renderer.dispose(); return result;
   })()`)
-  assert.deepEqual(fallback, { cached: true, error: 0, gpu: false })
+  const {before, after, ...display} = fallback
+  assert.deepEqual(display, { cached: true, error: 0, gpu: false })
+  assert.notDeepEqual(before, after)
+  assert.ok(after[0] > 0 && after[0] === after[1] && after[1] === after[2])
   if (supported) {
     const recovery = await js(`(async()=>{
       const renderer=new SpectrogramRenderer(canvas); renderer.resize(1024,512);
@@ -89,6 +100,6 @@ app.whenReady().then(async () => {
   }
   console.log('PASS: GPU FFT agrees with native DSP; unsupported devices retain CPU display with texture-limit handling.')
   win.destroy()
-}).then(() => { fs.rmSync(dir, { recursive: true, force: true }); app.exit(0) }).catch(error => {
-  console.error(error); fs.rmSync(dir, { recursive: true, force: true }); app.exit(1)
+}).then(() => { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); app.exit(0) }).catch(error => {
+  console.error(error); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); app.exit(1)
 })

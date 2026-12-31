@@ -1,7 +1,8 @@
 import type { AnnotationFrequencyMode } from './sigmf'
 
-export const DETECTOR_VERSION = 'spectral-energy-2'
+export const DETECTOR_VERSION = 'spectral-energy-3'
 export interface DetectionConfig {
+  bandwidthMode?: 'occupied' | 'threshold' // omitted in older runs: threshold-connected extent
   thresholdMode?: 'relative' | 'absolute' // omitted in older saved runs: relative
   fftSize: number
   thresholdDb: number // above the median spectral-bin power in each FFT frame
@@ -15,7 +16,7 @@ export interface DetectionConfig {
   maxBandwidthHz?: number
 }
 export const DEFAULT_DETECTION_CONFIG: DetectionConfig = {
-  fftSize: 512, thresholdDb: 12, minimumPowerDb: -110, minFrames: 3, minBins: 2, maxGapFrames: 1
+  fftSize: 512, thresholdDb: 12, minimumPowerDb: -110, minFrames: 3, minBins: 2, maxGapFrames: 1, bandwidthMode: 'occupied'
 }
 export interface EventBounds {
   sampleStart: number

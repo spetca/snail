@@ -3,7 +3,7 @@ import { DetectionPanel } from './components/DetectionPanel'
 import { openRecording } from './utils/recording'
 import React, { useCallback, useState, useEffect, useRef } from 'react'
 import { useStore } from './state/store'
-import { Toolbar } from './components/Toolbar'
+import { OpenFileButton, Toolbar } from './components/Toolbar'
 import { ControlsPanel } from './components/ControlsPanel'
 import { SpectrogramView } from './components/SpectrogramView'
 import { TracePlot } from './components/TracePlot'
@@ -100,7 +100,7 @@ function MainApp(): React.ReactElement {
         flexDirection: 'column',
         width: '100%',
         height: '100%',
-        background: 'var(--bg1)'
+        background: 'var(--canvas)'
       }}
     >
       <Toolbar onExport={() => setShowExport(true)} onAnnotate={() => setShowAnnotation(true)} onOpen={openWithProbe} onHopTable={() => setShowHopTable(true)} />
@@ -108,7 +108,7 @@ function MainApp(): React.ReactElement {
       <div style={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
         <ControlsPanel key={`controls:${fileInfo?.recordingId ?? 'empty'}`} />
 
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', position: 'relative' }}>
+        <div className="workspace">
           {loading && (
             <div style={{
               position: 'absolute',
@@ -117,7 +117,7 @@ function MainApp(): React.ReactElement {
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              background: 'rgba(15, 17, 21, 0.85)',
+              background: 'color-mix(in srgb, var(--canvas) 85%, transparent)',
               backdropFilter: 'blur(4px)',
             }}>
               <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}>
@@ -131,7 +131,7 @@ function MainApp(): React.ReactElement {
           )}
           {fileInfo ? (
             <React.Fragment key={fileInfo.recordingId}>
-              <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+              <div style={{ flex: 1, display: 'flex', minHeight: 148, flexDirection: 'column', overflow: 'hidden' }}>
                 <div style={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
                   <div style={{ flex: 1, position: 'relative', overflow: 'hidden' }}>
                     <SpectrogramView>
@@ -164,30 +164,11 @@ function MainApp(): React.ReactElement {
               <CorrelationPane />
             </React.Fragment>
           ) : (
-            <div
-              onDrop={handleDrop}
-              onDragOver={handleDragOver}
-              style={{
-                flex: 1,
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 16,
-                color: 'var(--text-dim)',
-                fontSize: 14,
-                border: '2px dashed var(--border)',
-                margin: 24,
-                borderRadius: 12
-              }}
-            >
-              <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-                <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" />
-              </svg>
-              <span>Drop an IQ file here to get started</span>
-              <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>
-                Supports .cf32, .cs16, .cu8, .sigmf-data, and more
-              </span>
+            <div className="empty-workspace" onDrop={handleDrop} onDragOver={handleDragOver}>
+              <img src="./snail.svg" width="96" height="60" alt="" />
+              <h1>Drop an IQ file here</h1>
+              <p>Supports .cf32, .cs16, .cu8, .sigmf-data, and more</p>
+              <OpenFileButton onOpen={openWithProbe} />
             </div>
           )}
         </div>

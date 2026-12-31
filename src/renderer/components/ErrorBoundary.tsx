@@ -9,7 +9,7 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
   render(): React.ReactNode {
     if (!this.state.error) return this.props.children
     return (
-      <div role="alert" style={{ padding: 32, color: 'var(--text)', background: 'var(--bg1)', height: '100%' }}>
+      <div role="alert" style={{ padding: 32, color: 'var(--text)', background: 'var(--canvas)', height: '100%' }}>
         <p>Snail could not render this view.</p>
         <pre style={{ whiteSpace: 'pre-wrap', margin: '16px 0' }}>{this.state.error.message}</pre>
         <button onClick={() => { useStore.getState().setFileInfo(null); this.setState({ error: null }) }}>

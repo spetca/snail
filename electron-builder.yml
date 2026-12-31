@@ -1,27 +1,29 @@
 appId: com.snail.app
 productName: Snail
+afterPack: ./packaging/bundle-dsp.cjs
+artifactName: 'Snail-${version}-${os}-${arch}.${ext}'
 directories:
   buildResources: build
 files:
-  - '!**/.vscode/*'
-  - '!src/*'
-  - '!electron.vite.config.{js,ts,mjs,cjs}'
-  - '!{.eslintignore,.eslintrc.cjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml,CHANGELOG.md,README.md}'
-  - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
+  - 'out/{main,preload,renderer}/**/*'
+  - snail.png
+  - LICENSE
 extraResources:
   - from: src/native/build/Release
     to: native
     filter:
       - '**/*.node'
 mac:
-  icon: build/icons/mac/icon.icns
+  icon: resources/snail.icns
   target:
     - target: dmg
       arch:
         - arm64
-  identity: null
+  identity: '-'
+  forceCodeSigning: true
 linux:
-  icon: build/icons/png/1024x1024.png
+  icon: snail.png
+  executableName: snail
   target:
     - target: AppImage
       arch:
@@ -30,7 +32,13 @@ linux:
       arch:
         - x64
   category: Utility
-  # Pass --no-sandbox at launch for distros with restrictive user-namespace policies
-  executableArgs:
-    - --no-sandbox
-    - --disable-dev-shm-usage
+  executableArgs: []
+appImage:
+  executableArgs: []
+deb:
+  packageName: snail
+  fpm:
+    - --depends
+    - libgbm1
+    - --depends
+    - libasound2t64 | libasound2

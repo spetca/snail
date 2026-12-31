@@ -36,10 +36,11 @@ export function DatasetExport(): React.ReactElement {
     <select aria-label="Dataset contents" value={mode} onChange={e => setMode(e.target.value as DatasetMode)} disabled={running || choosing} style={{ width: '100%', marginTop: 8 }}>
       <option value="manifest">Labels and source manifest</option>
       <option value="iq">Manifest + unfiltered IQ crops</option>
-      <option value="channelized">Manifest + tuned and filtered IQ</option>
+      <option value="channelized">Manifest + filtered IQ</option>
     </select>
-    <p style={{ color: 'var(--text-muted)', margin: '8px 0' }}>Includes accepted revisions, source checksum, and recording groups for dataset splits. Hashing reads the whole source file.</p>
-    {mode === 'channelized' && <p style={{ color: 'var(--text-muted)' }}>Tunes each event to DC and filters its band. Keeps the original sample rate and sample alignment. Very narrow or full-band selections may require unfiltered export.</p>}
+    <p style={{ color: 'var(--text-muted)', margin: '8px 0' }}>
+      {mode === 'channelized' ? 'Tunes to DC and keeps the sample rate.' : 'Checksums cover the full recording.'}
+    </p>
     <button disabled={!accepted || scanning || running || choosing || sampleRate !== info?.sampleRate} onClick={async () => {
       if (!recordingId || !project) return
       setChoosing(true); setError(null)

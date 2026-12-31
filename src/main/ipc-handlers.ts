@@ -1,4 +1,5 @@
-import { resolveRecording, probeRecording } from './sigmf-files'
+import { getColorMap, saveColorMap } from './settings'
+import { resolveRecording, probeRecording, checkExportDestination } from './sigmf-files'
 import type { OpenOptions } from '../shared/sample-formats'
 import { DatasetExporter } from './dataset/exporter'
 import type { DatasetRequest } from '../shared/dataset'
@@ -7,12 +8,11 @@ import type { StartDetectionRequest, ReviewProposalRequest } from '../shared/det
 import { metadataPaths, saveAnnotationMetadata } from './annotation-metadata'
 import type { AnnotationFrequencyMode } from '../shared/sigmf'
 import { RecordingSession } from './recording-session'
-import { ipcMain, dialog, app } from 'electron'
+import { ipcMain, dialog, app, BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import * as fs from 'fs'
 import * as path from 'path'
-import { spawn } from 'child_process'
 import { IPC } from '../shared/ipc-channels'
-import type { SampleFormat, SigMFAnnotation, FFTTileRequest, ExportConfig, CorrelateRequest, ClassificationResult, PulseFindRequest } from '../shared/sample-formats'
+import type { SampleFormat, SigMFAnnotation, FFTTileRequest, ExportConfig, CorrelateRequest, PulseFindRequest } from '../shared/sample-formats'
 
 // Native addon will be loaded when built
 let native: any = null
@@ -44,19 +44,34 @@ function loadNative(): any {
     }
   }
 
-  // Fallback for dev environment structures
-  try {
-    native = require('../../src/native/build/Release/snail_native.node')
-    return native
-  } catch {
-    console.warn('Native addon not available at searched paths')
-    return null
-  }
+  return null
+
 }
 
 export const recordingSession = new RecordingSession()
 
-export function registerIpcHandlers(onRecordingOpened: () => void = () => {}): void {
+export function registerIpcHandlers(
+  allowedSender: (event: IpcMainInvokeEvent, channel: string) => boolean,
+  onRecordingOpened: () => void = () => {}
+): void {
+  function handle(channel: string, listener: Parameters<typeof ipcMain.handle>[1]): void {
+    ipcMain.handle(channel, (event, ...args) => {
+      if (!allowedSender(event, channel)) throw new Error('Unauthorized Snail window')
+      return listener(event, ...args)
+    })
+  }
+
+  // Only the destination just chosen in the native save dialog may be written.
+  let pendingExport: { path: string; id: string } | undefined
+  const settings = path.join(app.getPath('userData'), 'settings.json')
+  handle(IPC.GET_COLOR_MAP, () => getColorMap(settings))
+  handle(IPC.SET_COLOR_MAP, (event, value: unknown) => {
+    saveColorMap(settings, value)
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (win.webContents !== event.sender) win.webContents.send(IPC.COLOR_MAP_CHANGED, value)
+    }
+  })
+
   const events = new EventProjects(path.join(app.getPath('userData'), 'event-projects'), recordingSession,
     (start, fftSize, stride, end) => {
       const addon = loadNative()
@@ -68,9 +83,9 @@ export function registerIpcHandlers(onRecordingOpened: () => void = () => {}): v
     if (!addon) throw new Error('Native DSP addon is unavailable. For a source checkout, run ./install.sh (or npm run setup), then restart Snail. See docs/development.md.')
     return addon.getSamples(start, count, 1)
   })
-  ipcMain.handle(IPC.DATASET_STATE, (_event, id: string) => datasets.state(id))
-  ipcMain.handle(IPC.CANCEL_DATASET, (_event, id: string, jobId: string) => datasets.cancel(id, jobId))
-  ipcMain.handle(IPC.EXPORT_DATASET, async (_event, request: DatasetRequest) => {
+  handle(IPC.DATASET_STATE, (_event, id: string) => datasets.state(id))
+  handle(IPC.CANCEL_DATASET, (_event, id: string, jobId: string) => datasets.cancel(id, jobId))
+  handle(IPC.EXPORT_DATASET, async (_event, request: DatasetRequest) => {
     recordingSession.assertCurrent(request.recordingId)
     const result = await dialog.showOpenDialog({ title: 'Choose a folder for the accepted-event dataset', properties: ['openDirectory', 'createDirectory'] })
     if (result.canceled || !result.filePaths.length) return null
@@ -79,13 +94,13 @@ export function registerIpcHandlers(onRecordingOpened: () => void = () => {}): v
     if (!state.project || state.project.revision !== request.expectedRevision) throw new Error('Review project changed; reload and export again')
     return datasets.start(request.recordingId, state.project, request.mode, result.filePaths[0])
   })
-  ipcMain.handle(IPC.DETECTION_STATE, (_event, id: string, knownRevision?: number) => events.state(id, knownRevision))
-  ipcMain.handle(IPC.START_DETECTION, (_event, request: StartDetectionRequest) => events.start(request))
-  ipcMain.handle(IPC.CANCEL_DETECTION, (_event, id: string, runId: string) => events.cancel(id, runId))
-  ipcMain.handle(IPC.RESET_DETECTION, (_event, id: string, revision: number) => events.reset(id, revision))
-  ipcMain.handle(IPC.REVIEW_PROPOSAL, (_event, request: ReviewProposalRequest) => events.review(request))
+  handle(IPC.DETECTION_STATE, (_event, id: string, knownRevision?: number) => events.state(id, knownRevision))
+  handle(IPC.START_DETECTION, (_event, request: StartDetectionRequest) => events.start(request))
+  handle(IPC.CANCEL_DETECTION, (_event, id: string, runId: string) => events.cancel(id, runId))
+  handle(IPC.RESET_DETECTION, (_event, id: string, revision: number) => events.reset(id, revision))
+  handle(IPC.REVIEW_PROPOSAL, (_event, request: ReviewProposalRequest) => events.review(request))
 
-  ipcMain.handle(IPC.SHOW_OPEN_DIALOG, async () => {
+  handle(IPC.SHOW_OPEN_DIALOG, async () => {
     const result = await dialog.showOpenDialog({
       properties: ['openFile'],
       filters: [
@@ -105,7 +120,10 @@ export function registerIpcHandlers(onRecordingOpened: () => void = () => {}): v
     return result.filePaths[0]
   })
 
-  ipcMain.handle(IPC.SHOW_SAVE_DIALOG, async (_event, defaultName?: string) => {
+  handle(IPC.SHOW_SAVE_DIALOG, async (_event, defaultName?: string) => {
+    const id = recordingSession.current?.recordingId
+    if (!id) throw new Error('Open a recording first')
+    pendingExport = undefined
     const result = await dialog.showSaveDialog({
       defaultPath: defaultName,
       filters: [
@@ -115,16 +133,19 @@ export function registerIpcHandlers(onRecordingOpened: () => void = () => {}): v
     })
     if (result.canceled || !result.filePath) return null
     // Strip extension — exportSigMF appends .sigmf-data and .sigmf-meta
-    return result.filePath.replace(/\.(sigmf-data|sigmf-meta)$/, '')
+    recordingSession.assertCurrent(id)
+    const destination = result.filePath.replace(/\.(sigmf-data|sigmf-meta)$/, '')
+    pendingExport = { path: destination, id }
+    return destination
   })
 
-  ipcMain.handle(IPC.PROBE_FILE, async (_event, filePath: string) => {
+  handle(IPC.PROBE_FILE, async (_event, filePath: string) => {
     if (typeof filePath !== 'string' || !filePath) throw new Error('Invalid file path')
 
     return probeRecording(filePath)
   })
 
-  ipcMain.handle(IPC.OPEN_FILE, async (_event, filePath: string, format?: SampleFormat, opts?: OpenOptions) => {
+  handle(IPC.OPEN_FILE, async (_event, filePath: string, format?: SampleFormat, opts?: OpenOptions) => {
     const addon = loadNative()
     if (!addon) {
       throw new Error('Native DSP addon is unavailable. For a source checkout, run ./install.sh (or npm run setup), then restart Snail. See docs/development.md.')
@@ -141,216 +162,89 @@ export function registerIpcHandlers(onRecordingOpened: () => void = () => {}): v
       ...addon.openFile(String(filePath), String(format || ''), opts ?? {}),
       ...(sidecar ? { sigmfMetaJson: sidecar } : {}),
       ...(resolved.collection ? { collection: resolved.collection } : {})
-    }))
+    }), opts?.channel != null)
     onRecordingOpened()
     return info
   })
 
-  ipcMain.handle(IPC.GET_SAMPLES, async (_event, start: number, length: number, stride: number = 1, recordingId: string) => {
+  handle(IPC.SELECT_METADATA, async (_event, id: string, action: 'choose' | 'original') => {
+    const current = recordingSession.assertCurrent(id)
+    let selected: string | null = null
+    if (action === 'choose') {
+      const result = await dialog.showOpenDialog({
+        title: 'Open metadata for this recording',
+        defaultPath: path.dirname(current.alternateMetadataPath ?? current.path),
+        properties: ['openFile'],
+        filters: [{ name: 'SigMF metadata', extensions: ['sigmf-meta'] }]
+      })
+      if (result.canceled || !result.filePaths.length) return null
+      selected = result.filePaths[0]
+    } else if (action !== 'original') throw new Error('Invalid metadata action')
+
+    const info = recordingSession.selectMetadata(id, selected)
+    onRecordingOpened()
+    return info
+  })
+
+  handle(IPC.GET_SAMPLES, async (_event, start: number, length: number, stride: number = 1, recordingId: string) => {
     const addon = loadNative()
     if (!addon) throw new Error('Native DSP addon is unavailable. For a source checkout, run ./install.sh (or npm run setup), then restart Snail. See docs/development.md.')
     return recordingSession.run(recordingId, () => addon.getSamplesAsync(start, length, stride || 1))
   })
 
-  ipcMain.handle(IPC.READ_FFT_TILE, async (_event, req: FFTTileRequest) => {
+  handle(IPC.READ_FFT_TILE, async (_event, req: FFTTileRequest) => {
     const addon = loadNative()
     if (!addon) throw new Error('Native DSP addon is unavailable. Run ./install.sh and restart Snail.')
     return recordingSession.run(req.recordingId, () => addon.readFFTTile(req.startSample, req.fftSize, req.stride))
   })
 
-  ipcMain.handle(IPC.COMPUTE_FFT_TILE, async (_event, req: FFTTileRequest) => {
+  handle(IPC.COMPUTE_FFT_TILE, async (_event, req: FFTTileRequest) => {
     const addon = loadNative()
     if (!addon) throw new Error('Native DSP addon is unavailable. For a source checkout, run ./install.sh (or npm run setup), then restart Snail. See docs/development.md.')
     return recordingSession.run(req.recordingId, () => addon.computeFFTTile(req.startSample, req.fftSize, req.stride))
   })
 
-  ipcMain.handle(IPC.EXPORT_SIGMF, async (_event, config: ExportConfig) => {
+  handle(IPC.EXPORT_SIGMF, async (_event, config: ExportConfig) => {
+    if (!pendingExport || pendingExport.id !== config.recordingId || pendingExport.path !== config.outputPath) {
+      throw new Error('Choose an export destination first')
+    }
+    pendingExport = undefined
+    checkExportDestination(recordingSession.assertCurrent(config.recordingId), config.outputPath)
     const addon = loadNative()
     if (!addon) throw new Error('Native DSP addon is unavailable. For a source checkout, run ./install.sh (or npm run setup), then restart Snail. See docs/development.md.')
     return recordingSession.run(config.recordingId, () => addon.exportSigMF(config))
   })
 
-  ipcMain.handle(IPC.READ_FILE_SAMPLES, async (_event, path: string, format: string, start: number, length: number) => {
+  handle(IPC.READ_FILE_SAMPLES, async (_event, path: string, format: string, start: number, length: number) => {
     const addon = loadNative()
     if (!addon) throw new Error('Native DSP addon is unavailable. For a source checkout, run ./install.sh (or npm run setup), then restart Snail. See docs/development.md.')
     return addon.readFileSamples(path, format, start, length)
   })
 
-  ipcMain.handle(IPC.CORRELATE, async (_event, req: CorrelateRequest) => {
+  handle(IPC.CORRELATE, async (_event, req: CorrelateRequest) => {
     const addon = loadNative()
     if (!addon) throw new Error('Native DSP addon is unavailable. For a source checkout, run ./install.sh (or npm run setup), then restart Snail. See docs/development.md.')
     return recordingSession.run(req.recordingId, () => addon.correlate(req))
   })
 
-  ipcMain.handle(IPC.COMPUTE_FFT, async (_event, req: any) => {
+  handle(IPC.COMPUTE_FFT, async (_event, req: any) => {
     const addon = loadNative()
     if (!addon) throw new Error('Native DSP addon is unavailable. For a source checkout, run ./install.sh (or npm run setup), then restart Snail. See docs/development.md.')
     return recordingSession.run(req.recordingId, () => addon.computeFFT(req))
   })
 
-  ipcMain.handle(IPC.EXTRACT_FEATURES, async (_event, req: { recordingId: string; startSample: number; sampleCount: number; frameSize?: number }) => {
-    const addon = loadNative()
-    if (!addon) throw new Error('Native DSP addon is unavailable. For a source checkout, run ./install.sh (or npm run setup), then restart Snail. See docs/development.md.')
-    return recordingSession.run(req.recordingId, () => addon.extractFeatures(req))
-  })
-
-  ipcMain.handle(IPC.EXPORT_FEATURES, async (_event, data: { recordingId: string; features: Float32Array; labels: string[]; frameSize: number; appendToPath?: string }) => {
-    recordingSession.assertCurrent(data.recordingId)
-    let filePath: string
-    if (data.appendToPath) {
-      // Already have a path — append silently, no dialog
-      filePath = data.appendToPath
-    } else {
-      const result = await dialog.showSaveDialog({
-        defaultPath: 'features.json',
-        filters: [{ name: 'JSON', extensions: ['json'] }, { name: 'All Files', extensions: ['*'] }]
-      })
-      if (result.canceled || !result.filePath) return { success: false, canceled: true }
-      filePath = result.filePath
-    }
-
-    recordingSession.assertCurrent(data.recordingId)
-    const FEATURE_NAMES = [
-      'sigma_a', 'mu_42', 'sigma_dp', 'sigma_af',
-      'C20', 'C21', 'C40', 'C41', 'C42',
-      'gamma_max', 'sp_centroid', 'sp_bandwidth', 'sp_flatness', 'sp_rolloff', 'sp_symmetry'
-    ]
-
-    const frameCount = data.labels.length
-    const nFeatures = frameCount > 0 ? data.features.length / frameCount : 0
-    const featArray = Array.from(data.features)
-    const newFrames: number[][] = []
-    for (let i = 0; i < frameCount; ++i) {
-      newFrames.push(featArray.slice(i * nFeatures, (i + 1) * nFeatures))
-    }
-    const newLabels = data.labels
-
-    // If the file already exists, merge new frames into it
-    let existingFrames: number[][] = []
-    let existingLabels: string[] = []
-    if (fs.existsSync(filePath)) {
-      try {
-        const existing = JSON.parse(fs.readFileSync(filePath, 'utf-8'))
-        if (Array.isArray(existing.features) && Array.isArray(existing.labels)) {
-          existingFrames = existing.features
-          existingLabels = existing.labels
-        }
-      } catch { /* ignore corrupt file, overwrite */ }
-    }
-
-    const mergedFrames = [...existingFrames, ...newFrames]
-    const mergedLabels = [...existingLabels, ...newLabels]
-
-    const payload = {
-      frameCount: mergedFrames.length,
-      nFeatures,
-      frameSize: data.frameSize,
-      featureNames: FEATURE_NAMES,
-      labels: mergedLabels,
-      features: mergedFrames
-    }
-
-    const classBreakdown: Record<string, number> = {}
-    for (const lbl of mergedLabels) classBreakdown[lbl] = (classBreakdown[lbl] ?? 0) + 1
-
-    fs.writeFileSync(filePath, JSON.stringify(payload, null, 2), 'utf-8')
-    const appended = existingLabels.length > 0
-    return { success: true, path: filePath, appended, totalFrames: mergedFrames.length, classBreakdown }
-  })
-
-  ipcMain.handle(IPC.SHOW_OPEN_JSON_DIALOG, async () => {
-    const result = await dialog.showOpenDialog({
-      properties: ['openFile'],
-      filters: [
-        { name: 'JSON', extensions: ['json'] },
-        { name: 'All Files', extensions: ['*'] }
-      ]
-    })
-    if (result.canceled || result.filePaths.length === 0) return null
-    return result.filePaths[0]
-  })
-
-  ipcMain.handle(IPC.TRAIN_CLASSIFIER, async (_event, featuresPath: string) => {
-    const scriptPath = app.isPackaged
-      ? path.join(process.resourcesPath, 'scripts', 'train_classifier.py')
-      : path.join(app.getAppPath(), 'scripts', 'train_classifier.py')
-
-    if (!fs.existsSync(scriptPath)) {
-      return { success: false, error: `Script not found: ${scriptPath}` }
-    }
-
-    const outDir = path.dirname(featuresPath)
-    const modelPath = path.join(outDir, 'model.json')
-    const venvDir = path.join(app.getPath('userData'), 'classifier-venv')
-    const isWin = process.platform === 'win32'
-    const venvPython = path.join(venvDir, isWin ? 'Scripts/python.exe' : 'bin/python3')
-
-    // Helper: run a command and return { ok, stderr }
-    function run(cmd: string, args: string[]): Promise<{ ok: boolean; stderr: string }> {
-      return new Promise((resolve) => {
-        const proc = spawn(cmd, args, { stdio: 'pipe' })
-        let stderr = ''
-        proc.stderr.on('data', (d: Buffer) => { stderr += d.toString() })
-        proc.on('error', (e: Error) => resolve({ ok: false, stderr: e.message }))
-        proc.on('close', (code: number | null) => resolve({ ok: code === 0, stderr: stderr.trim() }))
-      })
-    }
-
-    // Find a working python3/python
-    async function findPython(): Promise<string | null> {
-      for (const cmd of ['python3', 'python']) {
-        const r = await run(cmd, ['--version'])
-        if (r.ok) return cmd
-      }
-      return null
-    }
-
-    // 1. Ensure venv exists
-    if (!fs.existsSync(venvPython)) {
-      const basePython = await findPython()
-      if (!basePython) {
-        return { success: false, error: 'Python not found. Install python3 via brew or python.org.' }
-      }
-      const r = await run(basePython, ['-m', 'venv', venvDir])
-      if (!r.ok) return { success: false, error: `Failed to create venv: ${r.stderr}` }
-    }
-
-    // 2. Install deps into venv (no-op if already installed)
-    const installR = await run(venvPython, [
-      '-m', 'pip', 'install', 'numpy', 'scikit-learn', 'matplotlib', '--quiet'
-    ])
-    if (!installR.ok) return { success: false, error: `pip install failed: ${installR.stderr}` }
-
-    // 3. Run training script
-    const trainR = await run(venvPython, [scriptPath, featuresPath, '--no-plot', '--output-dir', outDir])
-    if (!trainR.ok) return { success: false, error: trainR.stderr || 'Training failed' }
-
-    return { success: true, modelPath }
-  })
-
-  ipcMain.handle(IPC.LOAD_CLASSIFIER, async (_event, modelPath: string) => {
-    const addon = loadNative()
-    if (!addon) throw new Error('Native DSP addon is unavailable. For a source checkout, run ./install.sh (or npm run setup), then restart Snail. See docs/development.md.')
-    return addon.loadClassifier(modelPath)
-  })
-
-  ipcMain.handle(IPC.CLASSIFY_REGION, async (_event, req: { recordingId: string; startSample: number; sampleCount: number; frameSize?: number }): Promise<ClassificationResult[]> => {
-    const addon = loadNative()
-    if (!addon) throw new Error('Native DSP addon is unavailable. For a source checkout, run ./install.sh (or npm run setup), then restart Snail. See docs/development.md.')
-    return recordingSession.run(req.recordingId, () => addon.classifyRegion(req))
-  })
-
-  ipcMain.handle(IPC.FIND_PULSES, async (_event, req: PulseFindRequest) => {
+  handle(IPC.FIND_PULSES, async (_event, req: PulseFindRequest) => {
     const addon = loadNative()
     if (!addon) throw new Error('Native DSP addon is unavailable. For a source checkout, run ./install.sh (or npm run setup), then restart Snail. See docs/development.md.')
     return recordingSession.run(req.recordingId, () => addon.findPulses(req))
   })
 
-  ipcMain.handle(IPC.SAVE_ANNOTATION, async (_event, filePath: string, annotation: SigMFAnnotation, recordingId: string, mode: AnnotationFrequencyMode, sampleRate: number) => {
+  handle(IPC.SAVE_ANNOTATION, async (_event, filePath: string, annotation: SigMFAnnotation, recordingId: string, mode: AnnotationFrequencyMode, sampleRate: number) => {
     const current = recordingSession.assertCurrent(recordingId)
     if (filePath !== current.path) throw new Error('Annotation belongs to a different recording')
     if (mode !== 'rf' && mode !== 'legacy-baseband') throw new Error('Invalid annotation frequency mode')
     if (!Number.isFinite(sampleRate) || sampleRate <= 0) throw new Error('Invalid sample rate')
-    return { success: true, sigmfMetaJson: saveAnnotationMetadata({ ...current, sampleRate }, annotation, mode) }
+    current.sigmfMetaJson = saveAnnotationMetadata({ ...current, sampleRate }, annotation, mode)
+    return { success: true, sigmfMetaJson: current.sigmfMetaJson }
   })
 }

@@ -36,6 +36,8 @@ export interface FileInfo {
   fileSize: number
   centerFrequency?: number
   sigmfMetaJson?: string
+  /** An explicitly selected annotation file. The native sample source stays unchanged. */
+  alternateMetadataPath?: string
   /** Total samples in the full file (differs from totalSamples when a view window is active) */
   fileTotal?: number
 }
@@ -99,13 +101,6 @@ export interface FFTResult {
   frequencies?: Float32Array
   maxPower: number
   minPower: number
-}
-
-export interface ClassificationResult {
-  sampleStart: number
-  sampleCount: number
-  label: string
-  confidence: number
 }
 
 export interface PulseRecord {

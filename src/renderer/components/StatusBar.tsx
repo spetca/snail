@@ -24,22 +24,9 @@ export function StatusBar(): React.ReactElement {
   const pxToFreq = (y: number) => (0.5 - yNormOffset - y / viewHeight / yZoomLevel) * sampleRate
 
   return (
-    <div
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: 16,
-        padding: '4px 16px',
-        background: 'var(--bg0)',
-        borderTop: '1px solid var(--border)',
-        fontFamily: 'var(--font-mono)',
-        fontSize: 11,
-        color: 'var(--text-muted)',
-        height: 28
-      }}
-    >
+    <div className="status-bar">
       {loading && <span style={{ color: 'var(--accent)' }}>Loading...</span>}
-      {error && <span style={{ color: 'var(--error)' }}>{error}</span>}
+      {error && <span className="status-error" title={error}>{error}</span>}
 
       {fileInfo && (
         <>
@@ -57,7 +44,7 @@ export function StatusBar(): React.ReactElement {
             <>
               <Divider />
               <StatusItem
-                label="\u0394t"
+                label="Δt"
                 value={
                   xAxisMode === 'time'
                     ? formatTimeValue(Math.abs(cursors.x2 - cursors.x1) * samplesPerPixel / sampleRate)
@@ -70,7 +57,7 @@ export function StatusBar(): React.ReactElement {
             <>
               <Divider />
               <StatusItem
-                label="\u0394f"
+                label="Δf"
                 value={formatFrequency(Math.abs(pxToFreq(cursors.y1) - pxToFreq(cursors.y2)))}
               />
             </>

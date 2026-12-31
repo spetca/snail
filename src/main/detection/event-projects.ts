@@ -35,7 +35,8 @@ export class EventProjects {
     const stat = fs.statSync(dataPath)
     const source = { path: dataPath, size: stat.size, modifiedMs: stat.mtimeMs,
       totalSamples: info.totalSamples, sampleRate: info.sampleRate, format: info.format, ...(info.numChannels && info.numChannels > 1 ? { channel: info.channel ?? 0, numChannels: info.numChannels } : {}) }
-    return { source, key: hash({ ...source, captures: captureSegments(info) }) }
+    return { source, key: hash({ ...source, captures: captureSegments(info),
+      ...(info.alternateMetadataPath ? { metadataPath: info.alternateMetadataPath } : {}) }) }
   }
 
   private save(project: EventProject, directory = this.directory): void {
@@ -219,6 +220,7 @@ export class EventProjects {
       const detectorVersion = project.runs.find(run => run.id === proposal.runId)?.detectorVersion ?? DETECTOR_VERSION
       const comment = [proposal.comment, `Reviewed Snail proposal ${proposal.id}; run ${proposal.runId}; ${detectorVersion}; peak ${proposal.peakAboveNoiseDb.toFixed(1)} dB above median spectral noise.`].filter(Boolean).join('\n')
       sigmfMetaJson = saveAnnotationMetadata(info, { ...bounds(proposal), label: proposal.label, comment }, request.frequencyMode, proposal.id)
+      info.sigmfMetaJson = sigmfMetaJson
       proposal.status = 'accepted'
     } else if (request.action === 'reject') proposal.status = 'rejected'
     else if (request.action === 'restore') {

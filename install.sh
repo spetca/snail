@@ -47,7 +47,7 @@ esac
 for tool in node npm git cmake pkg-config c++; do
   command -v "$tool" >/dev/null || { echo "Missing $tool. See docs/development.md, or rerun with --install-deps for system build tools."; exit 1; }
 done
-node -e 'if (Number(process.versions.node.split(".")[0]) < 20) { console.error("Node.js 20 or newer is required"); process.exit(1) }'
+node -e 'if (Number(process.versions.node.split(".")[0]) < 24) { console.error("Node.js 24 or newer is required"); process.exit(1) }'
 pkg-config --exists fftw3f || { echo 'Missing FFTW3F. Rerun ./install.sh --install-deps or install libfftw3-dev.'; exit 1; }
 echo 'Installing locked Node dependencies…'
 npm ci

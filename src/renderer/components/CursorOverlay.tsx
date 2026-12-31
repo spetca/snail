@@ -1,3 +1,4 @@
+import { plotTheme, ANNOTATION_COLORS } from '../styles/theme'
 import { matchesEventFilters } from '../../shared/detection'
 import { annotationBands, centerFrequencyAt } from '../../shared/sigmf'
 import React, { useRef, useEffect, useCallback, useState, useMemo } from 'react'
@@ -9,8 +10,6 @@ const TRI_W = 16
 const TRI_H = 12
 const TRI_COLOR = '#FFD700'
 const TRI_HOVER = '#FFE44D'
-
-const ANNOTATION_COLORS = ['#FF6B6B', '#4DABF7', '#51CF66', '#FFD43B', '#CC5DE8', '#FF922B']
 
 type DragTarget = 'x1' | 'x2' | 'y1' | 'y2' | 'all' | 'selection' | null
 
@@ -30,7 +29,7 @@ export function CursorOverlay(): React.ReactElement {
   const showDetectionPanel = useStore(s => s.showDetectionPanel)
   const eventProject = useStore(s => s.eventProject)
   const selectedProposalId = useStore(s => s.selectedProposalId)
-  const classificationResults = useStore((s) => s.classificationResults)
+
   const sampleRate = useStore((s) => s.sampleRate)
   const fftSize = useStore((s) => s.fftSize)
   const zoomLevel = useStore((s) => s.zoomLevel)
@@ -71,6 +70,7 @@ export function CursorOverlay(): React.ReactElement {
     const ctx = canvas.getContext('2d')
     if (!ctx) return
 
+    const plot = plotTheme()
     ctx.scale(dpr, dpr)
     ctx.clearRect(0, 0, rect.width, rect.height)
 
@@ -82,6 +82,7 @@ export function CursorOverlay(): React.ReactElement {
     const visibleBins = totalBins / yZoomLevel
     const yScrollBins = yScrollOffset / totalBins // normalized
 
+    const labels: { text: string; x: number; y: number; color: string }[] = []
     for (const { annotation: ann, index: i } of annotationsVisible ? bands : []) {
       const color = ANNOTATION_COLORS[i % ANNOTATION_COLORS.length]
 
@@ -122,20 +123,8 @@ export function CursorOverlay(): React.ReactElement {
       ctx.setLineDash([])
       ctx.strokeRect(drawX1, drawY1, drawX2 - drawX1, drawY2 - drawY1)
 
-      // Label
       if (ann.label && drawX2 - drawX1 > 10) {
-        ctx.font = '10px "JetBrains Mono", monospace'
-        const textWidth = ctx.measureText(ann.label).width
-        const labelPadX = 4
-        const labelPadY = 2
-        const labelH = 14
-        const lx = drawX1 + 2
-        const ly = drawY1 + 2
-
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.75)'
-        ctx.fillRect(lx, ly, textWidth + labelPadX * 2, labelH + labelPadY)
-        ctx.fillStyle = color
-        ctx.fillText(ann.label, lx + labelPadX, ly + labelH - labelPadY)
+        labels.push({ text: ann.label, x: drawX1 + 2, y: drawY1 + 2, color })
       }
     }
 
@@ -157,7 +146,7 @@ export function CursorOverlay(): React.ReactElement {
         top = Math.max(0, Math.min(rect.height - 4, (top + bottom) / 2 - 2))
         bottom = Math.min(rect.height, top + 4)
       }
-      const color = event.id === selectedProposalId ? '#00D4AA' : '#FFB454'
+      const color = event.id === selectedProposalId ? plot.accent : plot.signal
       ctx.fillStyle = color + '33'
       ctx.fillRect(left, top, right - left, bottom - top)
       ctx.setLineDash([])
@@ -169,48 +158,30 @@ export function CursorOverlay(): React.ReactElement {
       ctx.setLineDash(compact ? [] : [5, 3])
       ctx.strokeRect(left, top, right - left, bottom - top)
       ctx.setLineDash([])
-      ctx.save()
-      ctx.beginPath(); ctx.rect(left, top, right - left, bottom - top); ctx.clip()
-      ctx.font = '10px monospace'
-      ctx.fillStyle = color
-      ctx.fillText(event.label || `Candidate ${index + 1}`, left + 4, top + 13)
-      ctx.restore()
+      ctx.font = plot.font
+      const label = event.label || `Candidate ${index + 1}`
+      if (bottom - top >= 16 && right - left >= ctx.measureText(label).width + 8) {
+        ctx.fillStyle = color
+        ctx.fillText(label, left + 4, top + 13)
+      }
     }
 
-    // Draw classification result bands (dashed border, label + confidence)
-    for (let i = 0; i < classificationResults.length; ++i) {
-      const cr = classificationResults[i]
-      const color = ANNOTATION_COLORS[i % ANNOTATION_COLORS.length]
-
-      const bx1 = (cr.sampleStart - scrollOffset) / samplesPerPx
-      const bx2 = (cr.sampleStart + cr.sampleCount - scrollOffset) / samplesPerPx
-
-      const drawX1 = Math.max(0, bx1)
-      const drawX2 = Math.min(rect.width, bx2)
-      if (drawX2 <= drawX1) continue
-
-      // Semi-transparent fill, slightly more transparent than annotations
-      const alpha = Math.round(cr.confidence * 0x44).toString(16).padStart(2, '0')
-      ctx.fillStyle = color + alpha
-      ctx.fillRect(drawX1, 0, drawX2 - drawX1, rect.height)
-
-      // Dashed border (distinguishes from solid annotation border)
-      ctx.strokeStyle = color + 'BB'
-      ctx.lineWidth = 1
-      ctx.setLineDash([4, 3])
-      ctx.strokeRect(drawX1, 0, drawX2 - drawX1, rect.height)
-      ctx.setLineDash([])
-
-      // Label + confidence at top-left
-      const labelText = `${cr.label} ${Math.round(cr.confidence * 100)}%`
-      ctx.font = '9px "JetBrains Mono", monospace'
-      const tw = ctx.measureText(labelText).width
-      const lx = drawX1 + 1
-      const ly = 2
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.7)'
-      ctx.fillRect(lx, ly, tw + 6, 13)
-      ctx.fillStyle = color
-      ctx.fillText(labelText, lx + 3, ly + 10)
+    // Draw text last so nearby bursts don't obscure each other's labels.
+    ctx.font = plot.font
+    const occupied = new Float32Array(Math.ceil(rect.height))
+    for (const { text, x, y, color } of labels.sort((a, b) => a.x - b.x)) {
+      const width = ctx.measureText(text).width + 8
+      const left = Math.max(0, Math.min(x, rect.width - width))
+      for (const offset of [0, 18, -18]) {
+        const top = Math.floor(y + offset)
+        if (top < 0 || top + 16 > rect.height || occupied.subarray(top, top + 16).some(end => end > left)) continue
+        occupied.fill(left + width + 2, top, top + 16)
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.8)'
+        ctx.fillRect(left, top, width, 16)
+        ctx.fillStyle = color
+        ctx.fillText(text, left + 4, top + 12)
+        break
+      }
     }
 
     if (cursors.enabled) {
@@ -218,7 +189,7 @@ export function CursorOverlay(): React.ReactElement {
 
       // Selection fill
       if (x1 !== x2 && y1 !== y2) {
-        ctx.fillStyle = 'rgba(0, 212, 170, 0.08)'
+        ctx.fillStyle = plot.accent + '14'
         ctx.fillRect(
           Math.min(x1, x2), Math.min(y1, y2),
           Math.abs(x2 - x1), Math.abs(y2 - y1)
@@ -251,6 +222,7 @@ export function CursorOverlay(): React.ReactElement {
       // Draw yellow triangle grabbers on top
 
       // X cursors: downward-pointing triangles at top edge + absolute label
+      let previousLabel: { left: number; right: number } | undefined
       for (const [key, x] of [['x1', x1], ['x2', x2]] as const) {
         const isHovered = hoverTarget === key
         ctx.fillStyle = isHovered ? TRI_HOVER : TRI_COLOR
@@ -264,16 +236,21 @@ export function CursorOverlay(): React.ReactElement {
         // Absolute label for X
         const sampleVal = Math.round(x * samplesPerPixel + scrollOffset)
         const label = xAxisMode === 'time' ? formatTimeValue(sampleVal / sampleRate) : sampleVal.toLocaleString()
-        ctx.font = '10px "JetBrains Mono", monospace'
+        ctx.font = plot.font
         const tw = ctx.measureText(label).width
         const lx = Math.max(2, Math.min(rect.width - tw - 6, x - tw / 2 - 3))
+        const overlap = previousLabel && lx < previousLabel.right && lx + tw + 6 > previousLabel.left
+        const top = TRI_H + (overlap ? 18 : 2)
+        previousLabel = { left: lx, right: lx + tw + 6 }
         ctx.fillStyle = 'rgba(0, 0, 0, 0.7)'
-        ctx.fillRect(lx, TRI_H + 2, tw + 6, 14)
+        ctx.fillRect(lx, top, tw + 6, 14)
         ctx.fillStyle = TRI_COLOR
-        ctx.fillText(label, lx + 3, TRI_H + 13)
+        ctx.fillText(label, lx + 3, top + 11)
       }
 
       // Y cursors: left-pointing triangles at right edge + absolute label
+      const upper = Math.max(14, Math.min(rect.height - 20, Math.min(y1, y2) + 4))
+      const lower = Math.max(upper + 16, Math.min(rect.height - 4, Math.max(y1, y2) + 4))
       for (const [key, y] of [['y1', y1], ['y2', y2]] as const) {
         const isHovered = hoverTarget === key
         ctx.fillStyle = isHovered ? TRI_HOVER : TRI_COLOR
@@ -290,13 +267,13 @@ export function CursorOverlay(): React.ReactElement {
         const relFreqVal = (0.5 - yNormOffset - (y / rect.height) / yZoomLevel) * sampleRate
         const freqVal = relFreqVal + (showAbsoluteFrequency ? centerFrequency : 0)
         const label = formatFrequency(freqVal)
-        ctx.font = '10px "JetBrains Mono", monospace'
+        ctx.font = plot.font
         const tw = ctx.measureText(label).width
-        const ly = Math.max(14, Math.min(rect.height - 4, y + 4))
+        const ly = (key === 'y1') === (y1 <= y2) ? upper : lower
         ctx.fillStyle = 'rgba(0, 0, 0, 0.7)'
-        ctx.fillRect(rect.width - TRI_H - tw - 12, y - 7, tw + 6, 14)
+        ctx.fillRect(rect.width - TRI_H - tw - 12, ly - 11, tw + 6, 14)
         ctx.fillStyle = TRI_COLOR
-        ctx.fillText(label, rect.width - TRI_H - tw - 9, y + 4)
+        ctx.fillText(label, rect.width - TRI_H - tw - 9, ly)
       }
     } // end if (cursors.enabled)
 
@@ -306,9 +283,9 @@ export function CursorOverlay(): React.ReactElement {
       const px = (playheadSample - scrollOffset) / stride
       if (px >= 0 && px <= rect.width) {
         ctx.save()
-        ctx.strokeStyle = '#00e5ff'
+        ctx.strokeStyle = plot.accent
         ctx.lineWidth = 1.5
-        ctx.shadowColor = '#00e5ff'
+        ctx.shadowColor = plot.accent
         ctx.shadowBlur = 4
         ctx.setLineDash([])
         ctx.beginPath()
@@ -318,7 +295,7 @@ export function CursorOverlay(): React.ReactElement {
         ctx.restore()
       }
     }
-  }, [detectionConfig, proposalsVisible, showDetectionPanel, fileInfo, eventProject, selectedProposalId, cursors, annotations, bands, annotationsVisible, classificationResults, fftSize, zoomLevel, sampleRate, scrollOffset, xAxisMode, yZoomLevel, yScrollOffset, hoverTarget, selectedAnnotationIndex, playheadSample, isPlaying, showAbsoluteFrequency, centerFrequency, viewWidth, viewHeight])
+  }, [detectionConfig, proposalsVisible, showDetectionPanel, fileInfo, eventProject, selectedProposalId, cursors, annotations, bands, annotationsVisible, fftSize, zoomLevel, sampleRate, scrollOffset, xAxisMode, yZoomLevel, yScrollOffset, hoverTarget, selectedAnnotationIndex, playheadSample, isPlaying, showAbsoluteFrequency, centerFrequency, viewWidth, viewHeight])
 
   const hitTestTriangle = useCallback((mx: number, my: number): DragTarget => {
     const container = containerRef.current
@@ -509,7 +486,7 @@ export function CursorOverlay(): React.ReactElement {
     setHoverTarget(null)
   }, [])
 
-  if (!cursors.enabled && annotations.length === 0 && classificationResults.length === 0 && !eventProject?.proposals.some(p => p.status === 'proposed') && !isPlaying) return <></>
+  if (!cursors.enabled && annotations.length === 0 && !eventProject?.proposals.some(p => p.status === 'proposed') && !isPlaying) return <></>
 
   const selectedAnn = annotationsVisible && selectedAnnotationIndex !== null ? annotations[selectedAnnotationIndex] : null
 
@@ -545,7 +522,7 @@ export function CursorOverlay(): React.ReactElement {
             top: 20,
             right: 20,
             width: 240,
-            background: 'var(--bg3)',
+            background: 'var(--raised)',
             border: '1px solid var(--border)',
             borderRadius: 8,
             boxShadow: '0 8px 24px rgba(0,0,0,0.5)',
@@ -597,18 +574,8 @@ export function CursorOverlay(): React.ReactElement {
                 })
                 setShowExportDialog(true)
               }}
-              style={{
-                marginTop: 8,
-                width: '100%',
-                padding: '6px 0',
-                fontSize: 11,
-                fontWeight: 600,
-                background: 'var(--accent)',
-                color: '#000',
-                border: 'none',
-                borderRadius: 4,
-                cursor: 'pointer'
-              }}
+              className="primary"
+              style={{ marginTop: 8 }}
             >
               Export as SigMF
             </button>

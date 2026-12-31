@@ -1,3 +1,4 @@
+import { plotTheme, FREQUENCY_AXIS_WIDTH } from '../styles/theme'
 import { NumericInput } from './NumericInput'
 import { recordingJob } from '../utils/recording'
 import React, { useRef, useEffect, useCallback } from 'react'
@@ -126,9 +127,10 @@ export function CorrelationPane(): React.ReactElement {
     const ctx = canvas.getContext('2d')
     if (!ctx) return
 
+    const plot = plotTheme()
     ctx.scale(dpr, dpr)
     ctx.clearRect(0, 0, width, PREVIEW_HEIGHT)
-    ctx.fillStyle = '#0a0e14'
+    ctx.fillStyle = plot.canvas
     ctx.fillRect(0, 0, width, PREVIEW_HEIGHT)
 
     // Read the entire pattern file (or enough samples to fill the canvas)
@@ -144,8 +146,8 @@ export function CorrelationPane(): React.ReactElement {
         const midY = PREVIEW_HEIGHT / 2
         const scale = PREVIEW_HEIGHT / 4
 
-        // I channel (red, like TracePlot)
-        ctx.strokeStyle = '#ff6b6b'
+        // I channel
+        ctx.strokeStyle = plot.accent
         ctx.lineWidth = 1
         ctx.beginPath()
         for (let px = 0; px < width; px++) {
@@ -157,8 +159,8 @@ export function CorrelationPane(): React.ReactElement {
         }
         ctx.stroke()
 
-        // Q channel (blue, like TracePlot)
-        ctx.strokeStyle = '#4dabf7'
+        // Q channel
+        ctx.strokeStyle = plot.wave
         ctx.beginPath()
         for (let px = 0; px < width; px++) {
           const idx = Math.floor(px * samplesPerPx) * 2 + 1
@@ -170,18 +172,18 @@ export function CorrelationPane(): React.ReactElement {
         ctx.stroke()
 
         // Labels
-        ctx.font = '10px "JetBrains Mono", monospace'
-        ctx.fillStyle = '#ff6b6b'
+        ctx.font = plot.font
+        ctx.fillStyle = plot.accent
         ctx.fillText('I', 6, 14)
-        ctx.fillStyle = '#4dabf7'
+        ctx.fillStyle = plot.wave
         ctx.fillText('Q', 6, 28)
-        ctx.fillStyle = 'rgba(255,255,255,0.4)'
+        ctx.fillStyle = plot.muted
         const fileName = correlationFilePath.split('/').pop() || 'Pattern'
         ctx.fillText(`Pattern: ${fileName} (${totalSamples} samples)`, 24, 14)
       })
       .catch((err) => {
-        ctx.font = '11px "JetBrains Mono", monospace'
-        ctx.fillStyle = '#ff6b6b'
+        ctx.font = plot.font
+        ctx.fillStyle = plot.error
         ctx.fillText(`Error reading file: ${err.message}`, 6, PREVIEW_HEIGHT / 2 + 4)
       })
   }, [correlationFilePath, correlationFileFormat])
@@ -203,21 +205,22 @@ export function CorrelationPane(): React.ReactElement {
     const ctx = canvas.getContext('2d')
     if (!ctx) return
 
+    const plot = plotTheme()
     ctx.scale(dpr, dpr)
     ctx.clearRect(0, 0, width, PLOT_HEIGHT)
-    ctx.fillStyle = '#0a0e14'
+    ctx.fillStyle = plot.canvas
     ctx.fillRect(0, 0, width, PLOT_HEIGHT)
 
     if (!correlationData) {
-      ctx.font = '11px "JetBrains Mono", monospace'
+      ctx.font = plot.font
       if (correlationLoading) {
-        ctx.fillStyle = '#FFD700'
+        ctx.fillStyle = plot.signal
         ctx.fillText('Computing correlation...', 6, PLOT_HEIGHT / 2 + 4)
       } else if (correlationMode === 'file' && !correlationFilePath) {
-        ctx.fillStyle = 'rgba(255,255,255,0.3)'
+        ctx.fillStyle = plot.muted
         ctx.fillText('Load a pattern file and set X cursors to compute', 6, PLOT_HEIGHT / 2 + 4)
       } else {
-        ctx.fillStyle = 'rgba(255,255,255,0.3)'
+        ctx.fillStyle = plot.muted
         ctx.fillText('Set X cursors to compute self-correlation', 6, PLOT_HEIGHT / 2 + 4)
       }
       return
@@ -233,7 +236,7 @@ export function CorrelationPane(): React.ReactElement {
     const totalLags = correlationData.length
 
     // Draw correlation magnitude (already abs from native sqrt(re^2+im^2))
-    ctx.strokeStyle = '#00e5a0'
+    ctx.strokeStyle = plot.wave
     ctx.lineWidth = 1
     ctx.beginPath()
     for (let px = 0; px < width; px++) {
@@ -266,7 +269,7 @@ export function CorrelationPane(): React.ReactElement {
     const peakX = (peakIdx / totalLags) * width
     const peakY = PLOT_HEIGHT - 4 - (peakVal / maxVal) * (PLOT_HEIGHT - 8)
     const xSize = 5
-    ctx.strokeStyle = '#FFD700'
+    ctx.strokeStyle = plot.signal
     ctx.lineWidth = 2
     ctx.beginPath()
     ctx.moveTo(peakX - xSize, peakY - xSize)
@@ -276,12 +279,12 @@ export function CorrelationPane(): React.ReactElement {
     ctx.stroke()
 
     // Labels
-    ctx.font = '10px "JetBrains Mono", monospace'
-    ctx.fillStyle = '#00e5a0'
+    ctx.font = plot.font
+    ctx.fillStyle = plot.wave
     ctx.fillText('|Correlation|', 6, 14)
-    ctx.fillStyle = '#FFD700'
+    ctx.fillStyle = plot.signal
     ctx.fillText(`Peak at lag ${lag} (rho: ${peakVal.toFixed(3)})`, 6, 28)
-    ctx.fillStyle = 'rgba(255,255,255,0.4)'
+    ctx.fillStyle = plot.muted
     if (correlationMode === 'file') {
       ctx.fillText(
         `Full linear slide: [-${tmplLen - 1}, +${windowLength - 1}] relative to window ${windowStart}`,
@@ -302,38 +305,21 @@ export function CorrelationPane(): React.ReactElement {
       ref={containerRef}
       style={{
         borderTop: '1px solid var(--border)',
-        background: 'var(--bg1)',
-        marginRight: 72,
+        background: 'var(--canvas)',
+        marginRight: FREQUENCY_AXIS_WIDTH,
         flexShrink: 0
       }}
     >
       {/* Controls bar */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 8,
-          padding: '6px 8px',
-          background: 'var(--bg2)',
-          borderBottom: '1px solid var(--border)',
-          fontSize: 11
-        }}
-      >
+      <div className="plot-controls">
         <span style={{ color: 'var(--text-dim)', fontWeight: 600 }}>Correlation</span>
 
-        <div style={{ display: 'flex', gap: 2, background: 'var(--bg3)', borderRadius: 4, padding: 2 }}>
+        <div className="button-group">
           {(['file', 'self'] as const).map((mode) => (
             <button
               key={mode}
               onClick={() => setCorrelationMode(mode)}
-              style={{
-                fontSize: 10,
-                padding: '2px 6px',
-                background: correlationMode === mode ? 'var(--accent)' : 'transparent',
-                color: correlationMode === mode ? 'var(--bg0)' : 'var(--text-muted)',
-                border: 'none',
-                borderRadius: 2
-              }}
+              aria-pressed={correlationMode === mode}
             >
               {mode === 'file' ? 'File' : 'Self'}
             </button>
@@ -344,19 +330,17 @@ export function CorrelationPane(): React.ReactElement {
           <>
             <button
               onClick={handleLoadFile}
-              style={{ fontSize: 11, padding: '2px 8px' }}
             >
               {correlationFilePath ? 'Change File' : 'Load Pattern File'}
             </button>
             {correlationFilePath && (
-              <span style={{ color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', fontSize: 10 }}>
+              <span style={{ color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', fontSize: 11 }}>
                 {correlationFilePath.split('/').pop()}
               </span>
             )}
             <select
               value={correlationFileFormat}
               onChange={(e) => setCorrelationFileFormat(e.target.value as SampleFormat)}
-              style={{ fontSize: 11, padding: '2px 4px' }}
             >
               {FORMATS.map((f) => (
                 <option key={f} value={f}>{f}</option>
@@ -364,20 +348,13 @@ export function CorrelationPane(): React.ReactElement {
             </select>
           </>
         ) : (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <div style={{ display: 'flex', gap: 2, background: 'var(--bg3)', borderRadius: 4, padding: 2 }}>
+          <>
+            <div className="button-group">
               {(['samples', 'time'] as const).map((m) => (
                 <button
                   key={m}
                   onClick={() => setInputMode(m)}
-                  style={{
-                    fontSize: 9,
-                    padding: '1px 4px',
-                    background: inputMode === m ? 'var(--bg0)' : 'transparent',
-                    color: inputMode === m ? 'var(--text)' : 'var(--text-muted)',
-                    border: 'none',
-                    borderRadius: 2
-                  }}
+                  aria-pressed={inputMode === m}
                 >
                   {m === 'samples' ? 'Smpl' : 'Time'}
                 </button>
@@ -385,54 +362,45 @@ export function CorrelationPane(): React.ReactElement {
             </div>
 
             <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-              <span style={{ color: 'var(--text-muted)', fontSize: 10 }}>Tu:</span>
+              <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>Tu:</span>
               <NumericInput key={inputMode} aria-label="Tu correlation interval" commitOnBlur positive
                 integer={inputMode === 'samples'}
                 min={inputMode === 'samples' ? 1 : 1 / sampleRate}
                 max={inputMode === 'samples' ? Number.MAX_SAFE_INTEGER : Number.MAX_SAFE_INTEGER / sampleRate}
                 value={inputMode === 'samples' ? tu : tu / sampleRate}
                 onValueChange={value => setTu(Math.round(inputMode === 'time' ? value * sampleRate : value))}
-                style={{ width: 70, fontSize: 10, padding: '1px 4px', fontFamily: 'var(--font-mono)' }}
+                style={{ width: 82 }}
                 placeholder={inputMode === 'samples' ? 'Samples' : 'e.g. 66e-6'}
               />
             </label>
             <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-              <span style={{ color: 'var(--text-muted)', fontSize: 10 }}>CP:</span>
+              <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>CP:</span>
               <NumericInput key={inputMode} aria-label="CP correlation interval" commitOnBlur positive
                 integer={inputMode === 'samples'}
                 min={inputMode === 'samples' ? 1 : 1 / sampleRate}
                 max={inputMode === 'samples' ? Number.MAX_SAFE_INTEGER : Number.MAX_SAFE_INTEGER / sampleRate}
                 value={inputMode === 'samples' ? cpLen : cpLen / sampleRate}
                 onValueChange={value => setCpLen(Math.round(inputMode === 'time' ? value * sampleRate : value))}
-                style={{ width: 70, fontSize: 10, padding: '1px 4px', fontFamily: 'var(--font-mono)' }}
+                style={{ width: 82 }}
                 placeholder={inputMode === 'samples' ? 'Samples' : 'e.g. 16e-6'}
               />
             </label>
 
-            <div style={{
-              fontSize: 10,
-              color: 'var(--accent)',
-              fontFamily: 'serif',
-              fontStyle: 'italic',
-              background: 'rgba(0,229,160,0.05)',
-              padding: '2px 8px',
-              borderRadius: 4,
-              border: '1px solid rgba(0,229,160,0.1)'
-            }}>
+            <div style={{ color: 'var(--accent)' }}>
               Schmidl & Cox: ρ(d) = |Σ x[d+m] x*[d+m+Tu]| / √(Σ|x[d+m]|² Σ|x[d+m+Tu]|²)
             </div>
-          </div>
+          </>
         )}
         {correlationLoading && (
-          <span style={{ color: '#FFD700', fontSize: 10 }}>Computing...</span>
+          <span style={{ color: 'var(--signal)', fontSize: 11 }}>Computing...</span>
         )}
         {!cursors.enabled && (
-          <span style={{ color: 'var(--error)', fontSize: 10 }}>
+          <span style={{ color: 'var(--error)', fontSize: 11 }}>
             Enable cursors to set search window
           </span>
         )}
         {cursors.enabled && Math.abs(cursors.x2 - cursors.x1) < 5 && (
-          <span style={{ color: 'var(--error)', fontSize: 10 }}>
+          <span style={{ color: 'var(--error)', fontSize: 11 }}>
             Set X cursors to define search window
           </span>
         )}

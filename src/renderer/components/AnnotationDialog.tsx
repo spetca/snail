@@ -79,10 +79,15 @@ export function AnnotationDialog({ onClose }: AnnotationDialogProps): React.Reac
   }
 
   return (
-    <div style={overlayStyle}>
-      <div style={modalStyle}>
+    <div className="dialog-overlay">
+      <div className="dialog">
         <h3 style={{ fontSize: 14, fontWeight: 600, marginBottom: 16 }}>Add Annotation</h3>
 
+        {fileInfo.alternateMetadataPath && (
+          <Field label="Save to">
+            <span style={{ color: 'var(--accent)' }}>{fileInfo.alternateMetadataPath}</span>
+          </Field>
+        )}
         <Field label="Sample Range">
           <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}>
             {sampleStart} - {sampleEnd} ({sampleCount} samples)
@@ -173,23 +178,4 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
       {children}
     </div>
   )
-}
-
-const overlayStyle: React.CSSProperties = {
-  position: 'fixed',
-  inset: 0,
-  background: 'rgba(0, 0, 0, 0.6)',
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  zIndex: 1000
-}
-
-const modalStyle: React.CSSProperties = {
-  background: 'var(--bg3)',
-  border: '1px solid var(--border)',
-  borderRadius: 8,
-  padding: 24,
-  width: 400,
-  maxWidth: '90%'
 }

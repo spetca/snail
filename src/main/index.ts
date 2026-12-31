@@ -1,17 +1,20 @@
-import { app, BrowserWindow, shell, ipcMain } from 'electron'
+import { app, BrowserWindow, ipcMain, session, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
+import { pathToFileURL } from 'node:url'
 import { join } from 'path'
 import { is } from '@electron-toolkit/utils'
 import { registerIpcHandlers, recordingSession } from './ipc-handlers'
+import { checkPackage, smokeTest } from './smoke-test'
 import { IPC } from '../shared/ipc-channels'
 
+app.enableSandbox()
 if (process.platform === 'linux') {
-  // Disable the renderer sandbox — required on kernels with unprivileged user namespaces disabled
-  app.commandLine.appendSwitch('no-sandbox')
   // Prevent GPU process from crashing when /dev/shm is small (VMs, containers, some distros)
   app.commandLine.appendSwitch('disable-dev-shm-usage')
   // Keep GPU compositing off to avoid driver-specific crashes on headless / VM setups
   app.commandLine.appendSwitch('disable-gpu-compositing')
 }
+
+const icon = join(__dirname, '../../snail.png')
 
 let mainWindow: BrowserWindow | null = null
 let fftWindow: BrowserWindow | null = null
@@ -19,32 +22,48 @@ let constellationWindow: BrowserWindow | null = null
 let lastFFTData: any = null
 let lastConstellationData: any = null
 
+const webPreferences = {
+  preload: join(__dirname, '../preload/index.js'),
+  sandbox: true,
+  contextIsolation: true,
+  nodeIntegration: false
+}
+
+const devServer = is.dev && process.env['ELECTRON_RENDERER_URL']
+const renderer = new URL(devServer || pathToFileURL(join(__dirname, '../renderer/index.html')).href)
+
+function allowedSender(event: IpcMainEvent | IpcMainInvokeEvent, channel: string): boolean {
+  if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame) return false
+  const page = new URL(event.senderFrame.url)
+  if (page.origin !== renderer.origin || page.protocol !== renderer.protocol || page.pathname !== renderer.pathname) return false
+  if (event.sender === mainWindow?.webContents) return true
+  if (event.sender === fftWindow?.webContents) return channel === IPC.COMPUTE_FFT || channel === IPC.GET_COLOR_MAP
+  if (event.sender === constellationWindow?.webContents) return channel === IPC.GET_SAMPLES || channel === IPC.GET_COLOR_MAP
+  return false
+}
+
+app.on('web-contents-created', (_event, contents) => {
+  contents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  contents.on('will-navigate', event => event.preventDefault())
+  contents.on('will-attach-webview', event => event.preventDefault())
+})
+
 function createWindow(): void {
   mainWindow = new BrowserWindow({
     width: 1400,
     height: 900,
     minWidth: 800,
     minHeight: 600,
-    backgroundColor: '#0a0e14',
+    icon,
+    backgroundColor: '#1e1e1e',
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     frame: true,
     show: false,
-    webPreferences: {
-      preload: join(__dirname, '../preload/index.js'),
-      sandbox: false,
-      contextIsolation: true,
-      nodeIntegration: false
-    }
+    webPreferences
   })
 
-  mainWindow.on('ready-to-show', () => {
-    mainWindow?.show()
-  })
-
-  mainWindow.webContents.setWindowOpenHandler((details) => {
-    shell.openExternal(details.url)
-    return { action: 'deny' }
-  })
+  if (smokeTest) checkPackage(mainWindow)
+  else mainWindow.on('ready-to-show', () => mainWindow?.show())
 
   if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
     mainWindow.loadURL(process.env['ELECTRON_RENDERER_URL'])
@@ -68,15 +87,11 @@ function createFFTWindow(): void {
   fftWindow = new BrowserWindow({
     width: 1000,
     height: 800,
-    backgroundColor: '#0a0e14',
+    icon,
+    backgroundColor: '#1e1e1e',
     title: 'FFT Analysis',
     show: false,
-    webPreferences: {
-      preload: join(__dirname, '../preload/index.js'),
-      sandbox: false,
-      contextIsolation: true,
-      nodeIntegration: false
-    }
+    webPreferences
   })
 
   fftWindow.on('ready-to-show', () => {
@@ -115,15 +130,11 @@ function createConstellationWindow(): void {
   constellationWindow = new BrowserWindow({
     width: 900,
     height: 900,
-    backgroundColor: '#0a0e14',
+    icon,
+    backgroundColor: '#1e1e1e',
     title: 'Constellation Analysis',
     show: false,
-    webPreferences: {
-      preload: join(__dirname, '../preload/index.js'),
-      sandbox: false,
-      contextIsolation: true,
-      nodeIntegration: false
-    }
+    webPreferences
   })
 
   constellationWindow.on('ready-to-show', () => {
@@ -154,7 +165,10 @@ function createConstellationWindow(): void {
 }
 
 app.whenReady().then(() => {
-  registerIpcHandlers(() => {
+  if (process.platform === 'darwin' && is.dev) app.dock?.setIcon(icon)
+  session.defaultSession.setPermissionCheckHandler(() => false)
+  session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
+  registerIpcHandlers(allowedSender, () => {
     lastFFTData = null
     lastConstellationData = null
     // Close analysis windows to discard their old selection and local DSP state.
@@ -163,11 +177,13 @@ app.whenReady().then(() => {
   })
   createWindow()
 
-  ipcMain.on(IPC.OPEN_FFT_WINDOW, () => {
+  ipcMain.on(IPC.OPEN_FFT_WINDOW, event => {
+    if (!allowedSender(event, IPC.OPEN_FFT_WINDOW)) return
     createFFTWindow()
   })
 
-  ipcMain.on(IPC.FFT_WINDOW_UPDATE, (_event: any, data: any) => {
+  ipcMain.on(IPC.FFT_WINDOW_UPDATE, (event, data) => {
+    if (!allowedSender(event, IPC.FFT_WINDOW_UPDATE)) return
     if (data && !recordingSession.isCurrent(data.recordingId)) return
     lastFFTData = data
     if (fftWindow) {
@@ -175,11 +191,13 @@ app.whenReady().then(() => {
     }
   })
 
-  ipcMain.on(IPC.OPEN_CONSTELLATION_WINDOW, () => {
+  ipcMain.on(IPC.OPEN_CONSTELLATION_WINDOW, event => {
+    if (!allowedSender(event, IPC.OPEN_CONSTELLATION_WINDOW)) return
     createConstellationWindow()
   })
 
-  ipcMain.on(IPC.CONSTELLATION_WINDOW_UPDATE, (_event: any, data: any) => {
+  ipcMain.on(IPC.CONSTELLATION_WINDOW_UPDATE, (event, data) => {
+    if (!allowedSender(event, IPC.CONSTELLATION_WINDOW_UPDATE)) return
     if (data && !recordingSession.isCurrent(data.recordingId)) return
     lastConstellationData = data
     if (constellationWindow) {

@@ -1,0 +1,23 @@
+#!/bin/sh
+# A FUSE mount cannot provide a setuid sandbox helper.
+set -eu
+if [ "$(id -u)" = 0 ]; then
+  echo 'Run Snail as a regular user.' >&2
+  exit 1
+fi
+for option in "$@"; do
+  case "$option" in
+    --no-sandbox|--no-sandbox=*|--disable-namespace-sandbox|--disable-namespace-sandbox=*)
+      echo 'Snail requires the Chromium sandbox.' >&2
+      exit 1 ;;
+  esac
+done
+if ! unshare -Ur true 2>/dev/null; then
+  echo 'The Snail AppImage needs unprivileged user namespaces. Install the Debian package on Ubuntu or Debian.' >&2
+  exit 1
+fi
+APPDIR=${APPDIR:-$(CDPATH='' cd -P -- "$(dirname -- "$0")" && pwd)}
+export APPDIR
+export XDG_DATA_DIRS="$APPDIR/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+export LD_LIBRARY_PATH="$APPDIR/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+exec "$APPDIR/snail" "$@"

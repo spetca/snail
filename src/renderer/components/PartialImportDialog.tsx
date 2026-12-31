@@ -45,15 +45,7 @@ export function PartialImportDialog({ filePath, probe, onConfirm, onCancel }: Pr
 
   const fileName = filePath.split('/').pop() ?? filePath
 
-  const inputStyle: React.CSSProperties = {
-    background: 'var(--bg3)',
-    border: '1px solid var(--border)',
-    color: 'var(--text)',
-    borderRadius: 4,
-    padding: '4px 8px',
-    width: 110,
-    fontSize: 13
-  }
+  const inputStyle: React.CSSProperties = { width: 110 }
 
   const labelStyle: React.CSSProperties = {
     color: 'var(--text-muted)',
@@ -62,30 +54,19 @@ export function PartialImportDialog({ filePath, probe, onConfirm, onCancel }: Pr
   }
 
   return (
-    <div ref={fields} style={{
-      position: 'fixed', inset: 0, zIndex: 200,
-      background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)',
-      display: 'flex', alignItems: 'center', justifyContent: 'center'
-    }}>
-      <div style={{
-        background: 'var(--bg2)',
-        border: '1px solid var(--border)',
-        borderRadius: 10,
-        padding: 24,
-        width: 420,
-        display: 'flex', flexDirection: 'column', gap: 16
-      }}>
+    <div ref={fields} className="dialog-overlay">
+      <div className="dialog import-dialog">
         <div>
           <div style={{ color: 'var(--text)', fontSize: 15, fontWeight: 600, marginBottom: 4 }}>
             Import File
           </div>
-          <div style={{ color: 'var(--text-muted)', fontSize: 12, fontFamily: 'monospace', wordBreak: 'break-all' }}>
+          <div style={{ color: 'var(--text-muted)', fontSize: 12, wordBreak: 'break-all' }}>
             {fileName}
           </div>
         </div>
 
         <div style={{
-          background: 'var(--bg3)', borderRadius: 6, padding: '10px 14px',
+          background: 'var(--raised)', borderRadius: 6, padding: '10px 14px',
           display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px 0',
           fontSize: 12
         }}>
@@ -133,26 +114,10 @@ export function PartialImportDialog({ filePath, probe, onConfirm, onCancel }: Pr
           </div>
         </div>
 
-        {error && <p role="alert" style={{ color: 'var(--error, #ff6b6b)' }}>{error}</p>}
+        {error && <p role="alert" style={{ color: 'var(--error)' }}>{error}</p>}
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 4 }}>
-          <button
-            onClick={onCancel}
-            style={{
-              padding: '6px 14px', borderRadius: 5, border: '1px solid var(--border)',
-              background: 'transparent', color: 'var(--text-muted)', cursor: 'pointer', fontSize: 13
-            }}
-          >
-            Cancel
-          </button>
-          <button
-            onClick={() => onConfirm(0, 0)}
-            style={{
-              padding: '6px 14px', borderRadius: 5, border: '1px solid var(--border)',
-              background: 'var(--bg3)', color: 'var(--text)', cursor: 'pointer', fontSize: 13
-            }}
-          >
-            Load Full File
-          </button>
+          <button onClick={onCancel}>Cancel</button>
+          <button onClick={() => onConfirm(0, 0)}>Load Full File</button>
           <button
             onClick={() => {
               try {
@@ -162,10 +127,7 @@ export function PartialImportDialog({ filePath, probe, onConfirm, onCancel }: Pr
               } catch (error) { setError(String(error)) }
             }}
             title="Opens the full file, jumps view to this range"
-            style={{
-              padding: '6px 14px', borderRadius: 5, border: 'none',
-              background: 'var(--accent)', color: '#fff', cursor: 'pointer', fontSize: 13, fontWeight: 500
-            }}
+            className="primary"
           >
             Load Selection
           </button>

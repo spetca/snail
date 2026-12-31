@@ -1,170 +1,116 @@
-<div align="center">
+# <img src="src/renderer/public/snail.svg" width="60" alt=""> Snail
 
-# Snail
+[Download for macOS and Linux](https://github.com/spetca/snail/releases) · [Development](docs/development.md) · [Roadmap](docs/rfml-roadmap.md)
 
-**Spectral Navigation And IQ Lab**
+**Snail is a desktop app for exploring IQ recordings, labeling transmissions in [SigMF](https://sigmf.org/), and exporting datasets for machine learning.**
 
-Explore IQ recordings, label signals for RFML, and create SigMF annotation markup—all in one RF workbench.
+[![Snail measuring a 95 ms burst above a series of chirps, with the IQ trace below](pics/features/overview.jpg)](pics/snail.png)
 
-[Download for macOS & Linux](https://github.com/spetca/snail/releases) · [Quick start](#from-recording-to-labels) · [Build from source](docs/development.md) · [Roadmap](docs/rfml-roadmap.md)
+## Snail Quick Start
 
-![macOS Apple Silicon](https://img.shields.io/badge/macOS-Apple_Silicon-111827?style=flat-square)
-![Linux x64](https://img.shields.io/badge/Linux-x64-111827?style=flat-square)
-[![License: GPLv3](https://img.shields.io/badge/License-GPLv3-00bfa5?style=flat-square)](LICENSE)
+1. Drop a SigMF recording or raw IQ file into Snail. Check the sample rate, then choose **Fit All**.
+2. Enable cursors and drag around a signal to measure its duration and bandwidth.
+3. Choose **Annotate** to label the selection, or **Detect & label** to find more transmissions.
 
-</div>
+## Install Snail
 
-![Snail showing a synthetic RF recording with FSK-like bursts, chirps, hopping tones, physical cursors, and an IQ trace](pics/features/overview.jpg)
+[Download Snail for macOS or Linux](https://github.com/spetca/snail/releases/latest) · [SHA256 checksums](https://github.com/spetca/snail/releases/latest/download/SHA256SUMS)
 
-Snail is a desktop workbench for inspecting IQ recordings, reviewing signal events, and preparing RFML data. Memory-mapped input and a WebGL spectrogram let you navigate recordings without loading the entire file into memory.
+Snail requires WebGL 2. Download `SHA256SUMS` alongside the installer and compare its entry with the checksum of your download.
 
-## Download
+### macOS
 
-Get the installers from [GitHub Releases](https://github.com/spetca/snail/releases).
+On Apple silicon, check the DMG with `shasum -a 256 Snail-*.dmg`. Open the disk image and drag Snail into Applications. The build uses an ad hoc signature. Apple hasn’t verified the publisher or notarized the app.
 
-| Platform | Architecture | Download |
-| --- | --- | --- |
-| macOS | Apple Silicon / ARM64 | `.dmg` — open it and copy Snail into Applications |
-| Linux | x86-64 | `.AppImage` — make executable and run |
-| Linux | x86-64, Debian/Ubuntu | `.deb` — install with your package manager |
+### Linux
 
-For an AppImage:
+On x86-64 Debian or Ubuntu, check the download with `sha256sum Snail-*.deb`, then run `sudo apt install ./Snail-0.6.0-linux-amd64.deb`. Launch `snail` as your usual user.
 
-```bash
-chmod +x Snail-*.AppImage
-./Snail-*.AppImage
-```
+For the AppImage, check it with `sha256sum Snail-*.AppImage`, make it executable and run it. It needs FUSE and unprivileged user namespaces. Use the Debian package if your system restricts these.
 
-macOS builds are currently unsigned. After copying Snail into **Applications**, run this once before opening it:
+<details>
+<summary>Build from source</summary>
 
-```bash
-xattr -cr /Applications/Snail.app
-```
+Install Node.js 24 or newer and Git. On macOS, install Homebrew and the Xcode command line tools first.
 
-Releases target macOS and Linux only.
-
-## Install from source
-
-With Node.js 20+, npm and Git installed:
-
-```bash
+```sh
 git clone https://github.com/spetca/snail.git
 cd snail
 ./install.sh --install-deps
 npm start
 ```
 
-The script installs system dependencies on macOS (Homebrew) or Debian/Ubuntu (apt), installs locked Node dependencies, builds the native DSP addon for Electron, builds the app, and verifies opening a SigMF recording. macOS needs Xcode command-line tools and Homebrew first. If dependencies are already installed, run `./install.sh` or `npm run setup`.
-
-**`npm install` alone does not build the native DSP reader.** Use the installer above for a runnable checkout. See [development instructions](docs/development.md) for prerequisites, other Linux distributions, and troubleshooting.
-
-## Inspect the signal
-
-Zoom through time and frequency, place cursors around a transmission, and keep the same physical selection while navigating. Measure duration and bandwidth alongside the IQ trace, then inspect spectra, constellation views, or correlation results.
-
-| Tool | What it helps you do |
-| --- | --- |
-| GPU spectrogram | Navigate time/frequency structure with adjustable FFT size and power range |
-| Physical cursors | Measure samples, duration, frequency, and bandwidth without losing the selection on zoom |
-| IQ and spectrum views | Compare waveform structure with frequency-domain measurements |
-| Correlation | Investigate repeated patterns and compare recordings |
-| Hop table | Inspect pulse timing and candidate hopping behavior |
-| SigMF annotations | Save reviewed time/frequency regions alongside the recording |
-
-### Adaptive graphics acceleration
-
-The spectrogram can compute FFTs directly on the GPU through WebGL2, across GPU vendors. It checks floating-point capabilities and numerical output, then measures CPU and GPU paths for each FFT size. Unsupported or slower GPU paths use native CPU DSP automatically. No CUDA installation or vendor SDK is required; WebGL2 remains the display requirement.
-
-GPU FFTs currently cover sizes up to 8,192 bins. Larger transforms use native FFTW, and display textures respect the device's maximum texture size. The GPU tile cache is capped at **128 MiB**, with up to **48 MiB** of FFT scratch textures and a separate **32 MiB** CPU tile cache. Display textures use half precision; measurements, detection, and exports keep their existing float32 processing. On devices with smaller texture limits, display bins are combined by their peak power.
-
-Pan and zoom requests prioritize the latest viewport, reuse completed tiles, and draw on animation frames. Waveform reads run in background workers. Brightness, vertical zoom, and cursor movement reuse available data.
-
-## Look closer with FFT and constellation views
-
-Select a region with the time cursors, then use **FFT** or **IQ** in the cursor panel to open a dedicated analysis window.
-
-### FFT analysis
-
-Inspect spectral peaks with selectable FFT size, window function, frequency shift, and power scale. Enable measurement cursors to compare frequencies and power levels.
-
-![Snail FFT Analysis showing the spectrum of a generated FSK-like burst, with measurement cursors and FFT controls](pics/features/fft.jpg)
-
-### Constellation analysis
-
-Plot the selected complex samples in the IQ plane. Adjust coarse/fine frequency offset and decimation, or switch to the OFDM view to inspect a selected FFT bin. The example below uses a generated QPSK fixture with noise; the four clusters come from the samples themselves.
-
-![Snail Constellation showing four clusters from generated QPSK samples, with frequency-offset and decimation controls](pics/features/constellation.jpg)
-
-## Find transmissions, then review them
-
-**Detect & label** proposes activity regions for inspection. Scan the current time/frequency view, a cursor time range, or the entire recording. Use **pulse-width and bandwidth limits** to focus the queue, and choose either a noise-relative threshold or a fixed **Absolute power** threshold.
-
-![Detection proposals over the actual synthetic spectrogram, with scan settings, power thresholds, and review queue](pics/features/detection.jpg)
-
-Select a candidate to focus its region. Adjust the bounds, give it a label, and accept or reject it. Proposals stay separate from accepted annotations; detector settings, edits, and review history persist across restarts. Accepted labels are saved into SigMF metadata, leaving the source IQ untouched.
-
-### From recording to labels
-
-1. **Open a recording.** Drag in IQ data or use **Open File**. Standard SigMF metadata/data pairs carry sample rate and tuning information.
-2. **Inspect a representative region.** Adjust FFT size, zoom, and display power. Enable cursors to measure a burst.
-3. **Find transmissions.** Open **Detect & label**, choose a scan range, and set pulse-width/bandwidth limits if needed.
-4. **Review the queue.** Select a candidate, edit its bounds or use the cursors, enter a label, and choose **Accept label**.
-5. **Export accepted events.** Save a labels/source manifest, IQ crops, or tuned and filtered IQ for your pipeline.
-
-<details>
-<summary><strong>Detection tips and queue management</strong></summary>
-
-- Pulse width is in **milliseconds**, bandwidth in **kHz**. Blank bounds mean no limit; limits are inclusive. Measurements use the detected rectangle, including FFT support and allowed gaps.
-- Noise-relative detection measures contrast against the estimated background. A bright, broad signal can raise that estimate and be missed. Try **Absolute power** for a fixed FFT power threshold; use the same FFT size as the view when comparing levels.
-- Existing proposals remain between scans. To start fresh, finish or cancel the scan, then open **Queue management → Reset review queue**. This archives review history and clears proposals/run history while retaining accepted SigMF labels. Export accepted datasets first if you need the current queue's accepted events.
-- The queue is limited to **2,000 proposals**. Narrow the scan or filters before rescanning a crowded recording.
-- Open the full recording for detection and dataset export, then restrict the scan range. Partial-file load windows are not supported by this workflow yet.
-- This detector finds activity; it does not automatically identify a protocol. Visual similarity search is planned, not currently implemented.
+The installer builds the native DSP addon and the app. See the [development guide](docs/development.md) for dependencies, tests and troubleshooting.
 
 </details>
 
-## Deliver data with its history
+## Mini docs
 
-Export only the events you have accepted. Choose a lightweight manifest, unfiltered complex-float32 crops, or IQ mixed to the selected band's center and filtered. The first channelizer preserves the original sample rate and compensates filter delay so every output sample has a defined position in the source.
+<details>
+<summary>Open a recording with someone else’s annotations</summary>
 
-![Accepted synthetic event labels and the dataset export options in Snail](pics/features/dataset.jpg)
+Open the recording first. Choose **Open Metadata** and select the other `.sigmf-meta` file. Its name and folder can differ. The sample format and channel count must match the open recording.
 
-Each dataset includes:
+Snail keeps using the same IQ data. New annotations and accepted labels go to the file shown in the title bar. Choose **Use original** to switch back. Reopening the recording also restores its original metadata.
 
-- Source SHA-256 and checksums for materialized IQ artifacts.
-- Accepted labels, review revisions, detector settings, and processing recipes.
-- Original sample mapping, capture information, and recording-group identifiers.
-- SigMF pairs for IQ exports and a Python reader for verified NumPy access.
+![The same recording with labels from reviewed.sigmf-meta and the Use original button](pics/features/metadata.jpg)
 
-Exports show progress, support cancellation, and publish a new dataset folder when complete. Dataset splits remain **unassigned** so you can group related recordings before making training windows.
+</details>
 
-Read the [dataset format and Python examples](docs/dataset-export.md) for details, filter limits, and source alignment.
+<details>
+<summary>Change spectrogram colors</summary>
 
-## Recording formats
+Open **Settings → Spectrogram colors** or click the color strip above the power sliders. Snail updates the spectrogram, FFT and IQ plots immediately and saves the palette locally in `settings.json`.
 
-Snail reads **SigMF metadata/data pairs**, **interleaved multichannel recordings**, and **`.sigmf-collection` files**. Use the toolbar's zero-based **Channel** control or collection stream selector to choose the signal to inspect. Sample counts and duration are per channel; analysis and IQ export use that channel. Collections open one recording at a time, with metadata SHA-512 verification, and support both recording objects and legacy tuples.
+![The Ember spectrogram and six palette previews in Settings](pics/features/settings.jpg)
 
-The reader follows the [SigMF 1.2.6 specification](https://sigmf.org/) for channel interleaving and collections. SigMF byte order is honored for the datatypes below. `core:dataset` can name a raw payload beside its metadata, and `core:offset` is applied to annotation coordinates. Unsupported datatypes and datasets with capture headers or trailing bytes report errors. Archive extraction and simultaneous multi-stream analysis are not implemented. Annotations belong to the recording and are shared across its interleaved channels; review queues are separate per channel. Annotation edits refresh the associated collection's metadata hash.
+</details>
 
-Supported raw sample formats:
+<details>
+<summary>Measure a spectrum</summary>
 
-| Samples | Formats |
-| --- | --- |
-| Complex floating point | `cf32`, `cf64` |
-| Complex signed integer | `cs32`, `cs16`, `cs8` |
-| Complex unsigned integer | `cu8` |
-| Real floating point | `rf32`, `rf64` |
-| Real signed integer | `rs16`, `rs8` |
-| Real unsigned integer | `ru8` |
+Select a time range and choose **FFT** under **Cursors**. Snail enables the cursors for you if they’re off. Enable **Measurement Cursors** to compare peak frequencies and power levels.
 
-Common aliases such as `.fc32`, `.cfile`, `.sc16`, and `.iq` are recognized. Raw recordings need the correct sample rate and format; metadata should be checked before analysis or export.
+![FFT of the selected burst with frequency and power cursors](pics/features/fft.jpg)
 
-## Development
+</details>
 
-See [development and release instructions](docs/development.md) for native dependencies, local builds, tests, packaging, and screenshot capture.
+<details>
+<summary>Inspect a constellation</summary>
 
-The [RFML and reverse engineering roadmap](docs/rfml-roadmap.md) tracks remaining work: similarity retrieval, faster review, resampling, dataset split checks, and a deeper protocol workbench. It separates shipped functionality from proposed features and evaluation goals.
+Choose **IQ** under **Cursors**. Brighter points mark denser clusters. Adjust the frequency offset and decimation, or switch to **OFDM** to examine one FFT bin.
 
-*Screenshots are captured from the real application and native DSP using reproducible synthetic RF and QPSK recordings. Signal names describe the generated fixture, not automatic protocol recognition.*
+![Four clusters in a synthetic QPSK recording](pics/features/constellation.jpg)
 
-Built with Electron, React, FFTW, and liquid-dsp, with inspiration from [inspectrum](https://github.com/miek/inspectrum). See [LICENSE](LICENSE) for the GPLv3 terms.
+</details>
+
+<details>
+<summary>Find and label transmissions</summary>
+
+Open the full recording and choose **Detect & label**. Pick a scan range, adjust the power threshold and choose **Find transmissions**. Filter by pulse width or bandwidth to narrow the queue.
+
+Select a candidate, check its bounds, enter a label and choose **Accept label**. Pending proposals stay in a local review queue separate from the SigMF annotations.
+
+![Detected bursts, chirps and tones outlined in orange](pics/features/detection.jpg)
+
+</details>
+
+<details>
+<summary>Export reviewed signals</summary>
+
+In **Detect & label**, choose **Export accepted dataset**. Save a manifest alone or include IQ clips, optionally tuned and filtered to each signal’s band. The [dataset guide](docs/dataset-export.md) covers source alignment, checksums and Python examples.
+
+![Accepted events and dataset export controls](pics/features/dataset.jpg)
+
+</details>
+
+<details>
+<summary>Supported recordings</summary>
+
+Snail opens SigMF metadata and data pairs, interleaved channels and `.sigmf-collection` files. Use the stream and channel selectors to inspect one channel at a time.
+
+Raw sample formats include `cf32`, `cf64`, `cs32`, `cs16`, `cs8`, `cu8`, `rf32`, `rf64`, `rs16`, `rs8` and `ru8`.
+
+</details>
+
+Screenshots use [reproducible synthetic recordings](docs/development.md#readme-screenshots). Inspired by [inspectrum](https://github.com/miek/inspectrum). [GPLv3](LICENSE).

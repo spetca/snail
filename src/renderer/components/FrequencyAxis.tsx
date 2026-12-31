@@ -1,14 +1,14 @@
+import { plotTheme, FREQUENCY_AXIS_WIDTH as AXIS_WIDTH } from '../styles/theme'
 import { centerFrequencyAt } from '../../shared/sigmf'
 import React, { useRef, useEffect } from 'react'
 import { useStore } from '../state/store'
 import { formatFrequency } from '../../shared/units'
 
-const AXIS_WIDTH = 72
-
 export function FrequencyAxis(): React.ReactElement {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
 
+  const viewHeight = useStore(s => s.viewHeight)
   const sampleRate = useStore((s) => s.sampleRate)
   const fftSize = useStore((s) => s.fftSize)
   const yZoomLevel = useStore((s) => s.yZoomLevel)
@@ -33,10 +33,11 @@ export function FrequencyAxis(): React.ReactElement {
     const ctx = canvas.getContext('2d')
     if (!ctx) return
 
+    const plot = plotTheme()
     ctx.scale(dpr, dpr)
     ctx.clearRect(0, 0, AXIS_WIDTH, rect.height)
 
-    const numTicks = 8
+    const numTicks = Math.max(1, Math.min(8, Math.floor(rect.height / 24)))
     const halfRate = sampleRate / 2
     const totalBins = fftSize / 2
 
@@ -50,9 +51,9 @@ export function FrequencyAxis(): React.ReactElement {
     // With zoom: screen pos t maps to normalized freq = yOffset + t * visibleFraction
     // Then freq = halfRate - normalizedFreq * sampleRate
 
-    ctx.strokeStyle = '#2a3140'
-    ctx.fillStyle = '#8890a0'
-    ctx.font = '10px "JetBrains Mono", monospace'
+    ctx.strokeStyle = plot.border
+    ctx.fillStyle = plot.muted
+    ctx.font = plot.font
     ctx.textAlign = 'left'
 
     for (let i = 0; i <= numTicks; i++) {
@@ -66,16 +67,18 @@ export function FrequencyAxis(): React.ReactElement {
       ctx.lineTo(6, y)
       ctx.stroke()
 
-      ctx.fillText(formatFrequency(freq), 10, y + 4)
+      ctx.fillText(formatFrequency(freq), 10, Math.max(12, Math.min(rect.height - 4, y + 4)), AXIS_WIDTH - 14)
     }
-  }, [sampleRate, fftSize, yZoomLevel, yScrollOffset, showAbsoluteFrequency, centerFrequency])
+  }, [viewHeight, sampleRate, fftSize, yZoomLevel, yScrollOffset, showAbsoluteFrequency, centerFrequency])
 
   return (
     <div
       ref={containerRef}
       style={{
         width: AXIS_WIDTH,
-        background: 'var(--bg2)',
+        flexShrink: 0,
+        overflow: 'hidden',
+        background: 'var(--surface)',
         borderLeft: '1px solid var(--border)'
       }}
     >

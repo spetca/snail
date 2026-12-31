@@ -103,20 +103,18 @@ const file = (id = 'A') => ({ recordingId: id, path: '/test.cf32', totalSamples:
   fileSize: 8000000, format: 'cf32', sampleRate: 1000000, centerFrequency: 100000000 })
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b }); return { promise, resolve, reject } }
 
-test('opening a recording resets derived analysis and preserves app preferences/model', () => {
-  useStore.setState({ classificationResults: [{ label: 'old' }], pendingExport: { start: 12, end: 30 },
+test('opening a recording resets derived analysis and preserves app preferences', () => {
+  useStore.setState({ pendingExport: { start: 12, end: 30 },
     selectedAnnotationIndex: 3, isPlaying: true, playheadSample: 100, showExportDialog: true,
     showAnnotationDialog: true, fftResult: {}, correlationData: new Float32Array([1]),
     correlationLoading: true, correlationEnabled: true, correlationFilePath: '/old.cf32',
-    classifierLoaded: true, classifierLabels: ['kept'], powerMin: -80 })
+    colorMap: 'ember', powerMin: -80 })
   useStore.getState().setFileInfo(file('B'))
   const s = useStore.getState()
   for (const key of ['pendingExport', 'selectedAnnotationIndex', 'fftResult', 'correlationData', 'correlationFilePath', 'selection']) assert.equal(s[key], null)
   for (const key of ['isPlaying', 'showExportDialog', 'showAnnotationDialog', 'correlationLoading', 'correlationEnabled']) assert.equal(s[key], false)
-  assert.deepEqual(s.classificationResults, [])
   assert.equal(s.playheadSample, 0)
-  assert.equal(s.classifierLoaded, true)
-  assert.deepEqual(s.classifierLabels, ['kept'])
+  assert.equal(s.colorMap, 'ember')
   assert.equal(s.powerMin, -80)
 })
 
@@ -149,7 +147,8 @@ test('initial selection is clamped at EOF and X/Y setters preserve the other axi
   useStore.getState().setFileInfo({ ...file(), totalSamples: 1000 })
   const s = useStore.getState()
   s.setCursorsEnabled(true)
-  assert.ok(useStore.getState().selection.sample2 <= 1000)
+  assert.equal(useStore.getState().selection.sample1, 250)
+  assert.equal(useStore.getState().selection.sample2, 750)
   s.setCursorX(0, 1)
   const samples = useStore.getState().selection
   s.setCursorY(22, 77)
@@ -403,4 +402,75 @@ test('annotation import parses metadata a constant number of times', () => {
   JSON.parse = (...args) => { ++calls; return parse(...args) }
   try { assert.equal(readAnnotations(info).length, 2000); assert.ok(calls <= 2) }
   finally { JSON.parse = parse }
+})
+
+test('local palettes fall back safely, preserve other settings and match the preview texture format', () => {
+  const { getColorMap, saveColorMap } = require('../src/main/settings.ts')
+  const { COLOR_MAPS, DEFAULT_COLOR_MAP } = require('../src/shared/settings.ts')
+  const { generateColorMap, plotColors } = require('../src/renderer/webgl/ColorMap.ts')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'snail-colors-'))
+  const settings = path.join(dir, 'settings.json')
+  try {
+    assert.equal(getColorMap(settings), DEFAULT_COLOR_MAP)
+    fs.writeFileSync(settings, '{')
+    assert.equal(getColorMap(settings), DEFAULT_COLOR_MAP)
+    fs.writeFileSync(settings, JSON.stringify({ spectrogramColorMap: 'other', keep: 123 }))
+    assert.equal(getColorMap(settings), DEFAULT_COLOR_MAP)
+    for (const { id } of COLOR_MAPS) {
+      saveColorMap(settings, id)
+      assert.equal(getColorMap(settings), id)
+      const bytes = generateColorMap(id)
+      assert.equal(bytes.length, 1024)
+      assert.equal(plotColors(id)[180], 'rgb(' + bytes.slice(720, 723).join(' ') + ')')
+      assert.equal(bytes[723], 255)
+    }
+    assert.throws(() => saveColorMap(settings, 'unknown'), /Unknown/)
+    assert.equal(JSON.parse(fs.readFileSync(settings)).keep, 123)
+    assert.deepEqual(fs.readdirSync(dir), ['settings.json'])
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('alternate metadata validates before changing sessions and cannot redirect the IQ mapping', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'snail-alternate-'))
+  const original = path.join(dir, 'source.sigmf-meta')
+  const dataPath = path.join(dir, 'source.sigmf-data')
+  const other = path.join(dir, 'reviewed.sigmf-meta')
+  const global = { 'core:datatype': 'cf32_le', 'core:sample_rate': 8000 }
+  const bytes = JSON.stringify({ global, captures: [], annotations: [] })
+  try {
+    fs.writeFileSync(original, bytes)
+    fs.writeFileSync(dataPath, Buffer.alloc(800))
+    const session = new RecordingSession()
+    const base = session.open(() => ({ ...file(), path: original, dataPath, sigmfMetaJson: bytes, sampleRate: 8000, totalSamples: 100 }))
+    for (const invalid of ['{', '{}', JSON.stringify({ global, annotations: [{}] }),
+      JSON.stringify({ global: { ...global, 'core:datatype': 'cf32_be' } }),
+      JSON.stringify({ global: { ...global, 'core:num_channels': 2 } }),
+      JSON.stringify({ global, annotations: [{ 'core:sample_start': 99, 'core:sample_count': 2 }] })]) {
+      fs.writeFileSync(other, invalid)
+      assert.throws(() => session.selectMetadata(base.recordingId, other))
+      assert.equal(session.current, base)
+    }
+    fs.writeFileSync(other, JSON.stringify({
+      global: { ...global, 'core:sample_rate': 16000, 'core:offset': 50, 'core:dataset': 'missing.iq' },
+      captures: [{ 'core:sample_start': 50, 'core:frequency': 915000000 }],
+      annotations: [{ 'core:sample_start': 57, 'core:label': 'other' }]
+    }))
+    const next = session.selectMetadata(base.recordingId, other)
+    const { checkExportDestination } = require('../src/main/sigmf-files.ts')
+    assert.throws(() => checkExportDestination(next, path.join(dir, 'source')), /preserve/)
+    assert.throws(() => checkExportDestination(next, path.join(dir, 'reviewed')), /preserve/)
+    checkExportDestination(next, path.join(dir, 'new'))
+    assert.equal(next.dataPath, dataPath)
+    assert.equal(next.sampleRate, 16000)
+    assert.equal(next.centerFrequency, 915000000)
+    assert.equal(readAnnotations(next)[0].sampleStart, 7)
+    assert.throws(() => session.assertCurrent(base.recordingId), /Recording changed/)
+    fs.unlinkSync(other)
+    assert.throws(() => saveAnnotationMetadata(next, { sampleStart: 20, sampleCount: 5 }, 'rf'), /ENOENT/)
+    assert.equal(fs.readFileSync(original, 'utf8'), bytes)
+    const restored = session.selectMetadata(next.recordingId, null)
+    assert.equal(restored.sampleRate, 8000)
+    assert.equal(restored.sigmfMetaJson, bytes)
+    assert.equal(restored.alternateMetadataPath, undefined)
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
 })

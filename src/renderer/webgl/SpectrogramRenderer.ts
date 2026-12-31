@@ -1,3 +1,4 @@
+import { DEFAULT_COLOR_MAP, type ColorMapType } from '../../shared/settings'
 import { fftTile } from '../dsp/fft-tiles'
 import { TileCache } from './TileCache'
 import { generateColorMap } from './ColorMap'
@@ -30,6 +31,7 @@ void main() {
 }`
 export interface RenderParams {
   scrollOffset: number; fftSize: number; stride: number; powerMin: number; powerMax: number
+  colorMap?: ColorMapType
   totalSamples: number; yZoomLevel?: number; yScrollOffset?: number
 }
 
@@ -38,6 +40,7 @@ export class SpectrogramRenderer {
   private program: WebGLProgram
   private tileCache: TileCache
   private colormap: WebGLTexture
+  private activeColorMap?: ColorMapType
   private vao: WebGLVertexArrayObject
   private gpu: GpuFFT | null = null
   private backend = new Map<number, { cpuMs: number; gpu?: boolean }>()
@@ -66,7 +69,6 @@ export class SpectrogramRenderer {
     this.colormap = gl.createTexture()!
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.colormap)
     gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, 256, 1)
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 256, 1, gl.RGBA, gl.UNSIGNED_BYTE, generateColorMap('plasma-dark'))
     this.filter()
     gl.clearColor(0.02, 0.035, 0.06, 1)
     // A small real numerical check catches broken/unsupported float render targets.
@@ -153,6 +155,11 @@ export class SpectrogramRenderer {
     gl.uniform2f(this.power, params.powerMin, params.powerMax)
     gl.uniform2f(this.y, params.yZoomLevel ?? 1, params.yScrollOffset ?? 0)
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.colormap)
+    const colorMap = params.colorMap ?? DEFAULT_COLOR_MAP
+    if (colorMap !== this.activeColorMap) {
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 256, 1, gl.RGBA, gl.UNSIGNED_BYTE, generateColorMap(colorMap))
+      this.activeColorMap = colorMap
+    }
     const coverage = TILE_LINES * params.stride
     const width = this.width / (window.devicePixelRatio || 1)
     const end = params.scrollOffset + width * params.stride

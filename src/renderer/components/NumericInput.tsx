@@ -64,6 +64,6 @@ export function NumericInput({ value, onValueChange, onClear, commitOnBlur = fal
         }
         onKeyDown?.(event)
       }} />
-    {error && touched && <span id={errorId} style={{ display: 'block', color: 'var(--error, #ff6b6b)', fontSize: 10, marginTop: 3 }}>{error}</span>}
+    {error && touched && <span id={errorId} style={{ display: 'block', color: 'var(--error)', fontSize: 11, marginTop: 3 }}>{error}</span>}
   </>
 }

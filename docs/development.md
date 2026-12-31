@@ -4,7 +4,7 @@ Snail ships desktop releases for **macOS Apple Silicon** and **Linux x64**. The 
 
 ## Install and run from a source checkout
 
-Install **Node.js 20+**, npm and Git. On macOS, also install [Homebrew](https://brew.sh) and run `xcode-select --install` once to get the compiler.
+Install **Node.js 24+**, npm and Git. On macOS, also install [Homebrew](https://brew.sh) and run `xcode-select --install` once to get the compiler.
 
 ```bash
 git clone https://github.com/spetca/snail.git
@@ -25,7 +25,7 @@ The build needs a C++17 compiler, CMake, pkg-config, FFTW3F, liquid-dsp, and nlo
 brew install cmake pkg-config fftw liquid-dsp nlohmann-json
 ```
 
-For manual Debian/Ubuntu setup (install Node.js 20+ separately if the distro provides an older version):
+For manual Debian/Ubuntu setup (install Node.js 24+ separately if the distro provides an older version):
 
 ```bash
 sudo apt-get update
@@ -43,30 +43,21 @@ On other Linux distributions, install equivalent development packages and Electr
 - **Download failures:** setup requires network access to npm and Electron's headers/releases. Correct proxy/network configuration and rerun; a partial installation is not reported as successful.
 - **Linux display/runtime errors:** launch in a graphical desktop session with the Electron runtime libraries installed. The installer verifies native reading without requiring a display; it does not validate desktop display configuration.
 
-## Packaging
-
-`npm run build` typechecks the renderer and main process, then builds the Electron app. To package locally:
-
-```bash
-npm run build
-npm run dist
-```
-
-Artifacts appear in `dist/`: an ARM64 DMG on macOS, or x64 AppImage and DEB packages on Linux. Package on the corresponding platform; native DSP dependencies are platform-specific.
-
 ## Checks
 
-```bash
-npm test
-npm run test:native
-npm run test:desktop
-npm run test:gpu
-npm run build
-```
+After setup, run `npm run verify`. It typechecks and builds the app, then runs the JavaScript, native DSP, Electron desktop and GPU suites. The desktop tests use a temporary profile and synthetic recordings. Install NumPy for Python 3 to include the dataset reader test.
 
-Native tests require the compiled addon. Desktop tests run Electron with a temporary profile and synthetic data. The Python reader integration test runs when Python 3 with NumPy is available, otherwise that check is skipped.
+Use `npm test`, `npm run test:native`, `npm run test:desktop` or `npm run test:gpu` for an individual suite. Rebuild the preload with `npm run build` after changing IPC.
 
 To create larger development recordings, use the generators in `test/fixtures/` with the dependencies from `test/fixtures/requirements.txt`. Keep generated recordings out of commits.
+
+## Packaging
+
+Run `npm run dist` after verification. This builds local installers in `dist/` with publishing disabled. Package on the target platform. Linux packaging also requires `patchelf` and the Debian development packages for FFTW and liquid-dsp.
+
+[The packaging hook](../packaging/bundle-dsp.cjs) copies the DSP libraries and license files, rewrites library references in the packaged copies and checks that they resolve inside the app. The app archive includes only runtime dependencies, build output, the icon and license.
+
+On macOS, run `bash packaging/test-dmg.sh` to verify the image and icon, check native signatures and launch Snail from a read-only mount. On Linux, run the installed executable with `--smoke-test`. This opens a temporary profile and checks renderer sandboxing, the font, logo, WebGL, SigMF samples and FFT output.
 
 ## GPU checks and profiling
 
@@ -91,25 +82,20 @@ After building the native addon and app:
 npm run screenshots
 ```
 
-[test/capture-readme.cjs](../test/capture-readme.cjs) generates a small, deterministic RF recording in a temporary directory, runs the real renderer/IPC/native DSP, detects events, and accepts a few fixture labels. It captures five views under `pics/features/`: inspection, detection, dataset export, FFT analysis, and constellation analysis. The FFT uses the generated RF fixture; the constellation uses a second generated QPSK fixture with noise. Dedicated analysis windows use the built production renderer and native IPC. It does not use personal recordings or the normal application profile. Only the screenshot images remain after a successful run.
+[test/capture-readme.cjs](../test/capture-readme.cjs) runs the renderer and native DSP with a temporary profile and synthetic RF and QPSK recordings. It captures seven views under `pics/features/` and saves the full-resolution overview to `pics/snail.png`. It selects Ember, checks live palette changes in the FFT and IQ windows, and verifies that accepting labels leaves the original metadata intact. It never opens personal recordings.
 
-The capture script changes application state for repeatable framing, but uses actual FFT samples, detection results, review persistence, and UI components. It does not fabricate matching results or edit pixels after capture. Chromium's nonfatal resize-observer notification is ignored while the layout settles; other renderer errors fail the capture.
+The script uses actual FFT samples, detector results and review history. Renderer errors fail the capture, apart from Chromium's transient resize observer notification.
+
+## App icons
+
+The start screen and README use [snail.svg](../src/renderer/public/snail.svg). The Electron windows, development Dock icon and Linux packages use [snail.png](../snail.png). The macOS bundle uses [snail.icns](../resources/snail.icns). Both icons use the same artwork centered on a transparent square.
 
 ## Releases
 
-A pushed Git tag matching `v*` starts the release workflow. It builds the native addon and application, packages macOS ARM64 and Linux x64 installers, then creates a GitHub Release with artifacts and generated notes.
+[Desktop checks and installers](../.github/workflows/release.yml) runs the source checks on macOS and Linux for pushes and pull requests. Pushes to `develop` and manual runs on branches also test the installers without creating a release. The workflow audits the locked dependencies and stops on high or critical findings.
 
-After merging the desired changes, start from an up-to-date `main` with a clean tracked worktree:
-
-```bash
-git switch main
-git pull --ff-only origin main
-npm version minor -m "Release v%s"
-git push origin main
-# Push the exact tag created by npm version, for example:
-git push origin v0.5.0
-```
-
-Choose the version intentionally; `minor` is only an example. `npm version` updates package metadata and creates the version commit/tag. If branch protection requires pull requests, merge the version bump first and create the release tag on the resulting `main` commit instead. Never move an already published release tag.
-
-The release workflow uses the source installer on both platforms, including its native file-read check, and runs the JavaScript and native regression suites before packaging. Run the desktop checks locally before tagging.
+1. Update the version in `package.json` and `package-lock.json` together. Run `npm run verify`. Regenerate the README screenshots when the UI changes.
+2. Check the `develop` run or run the workflow manually on the candidate branch. Check the Apple silicon DMG, x86-64 AppImage and amd64 Debian package. CI checks the macOS bundle signature and identifier, launches the mounted DMG and AppImage, and runs the Debian package after installation. A minimal Ubuntu container checks for missing libraries.
+3. After merging, tag the verified commit with the exact package version prefixed by `v`. A tag such as `v1.2.3` requires both files to specify `1.2.3`.
+4. The tag workflow repeats the checks and creates a **draft** with the three tested installers, generated notes and `SHA256SUMS`. Download the draft assets into one folder. Run `shasum -a 256 -c SHA256SUMS` on macOS or `sha256sum --check SHA256SUMS` on Linux.
+5. Review the notes, version and installer results before publishing the draft. Include the signing and notarization status in the release notes.

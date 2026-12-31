@@ -12,7 +12,7 @@
     "target": "ES2022"
   },
   "include": [
-    "electron-vite.config.ts",
+    "electron.vite.config.ts",
     "src/main/**/*.ts",
     "src/shared/**/*.ts"
   ]
