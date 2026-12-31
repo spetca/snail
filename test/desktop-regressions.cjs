@@ -65,36 +65,53 @@ app.whenReady().then(async () => {
   fs.writeFileSync(path.join(dir,'index.html'), `<!doctype html><html><head><link rel="stylesheet" href="${css}"></head><body><div id="root"></div><script>${bundle.replace(/<\/script/gi,'<\\/script')}</script></body></html>`)
   const win = new BrowserWindow({ width: 1400, height: 900, show: false, webPreferences: { offscreen: true, backgroundThrottling: false } })
   const js = script => win.webContents.executeJavaScript(script)
-  await win.loadFile(path.join(dir,'index.html')); await pause(400)
+  const waitFor = async condition => {
+    const deadline = Date.now() + 10000
+    while (Date.now() < deadline) {
+      if (await js(condition)) return
+      await pause(50)
+    }
+    throw new Error('Desktop renderer did not reach ' + condition + ': ' + await js('JSON.stringify(window.errors)'))
+  }
+  await win.loadFile(path.join(dir,'index.html'))
+  await waitFor(`document.querySelector('[aria-label="Bottom trace mode"]') && window.store.getState().eventProject !== null`)
   assert.equal(await js(`getComputedStyle(document.body).backgroundColor`), 'rgb(30, 30, 30)')
   assert.equal(await js(`(async () => (await document.fonts.load('12px Departure')).length)()`), 1, 'Departure Mono loads offline')
   assert.match(await js(`getComputedStyle(document.querySelector('button')).fontFamily`), /Departure/)
   assert.equal(await js(`document.querySelector('[aria-label="Bottom trace mode"] [aria-pressed=true]').textContent`), 'I/Q')
   await js(`Array.from(document.querySelectorAll('label')).find(x=>x.textContent.includes('Enable cursors')).querySelector('input').click()`)
-  await pause(150)
-  assert.equal(await js(`document.getElementById('root').textContent.includes('Cursor Info')`), true)
+  await waitFor(`document.getElementById('root').textContent.includes('Cursor Info') && document.querySelector('[data-spectrogram-overlay]') !== null`)
   assert.deepEqual(await js('window.errors'), [])
   const rect = await js(`(()=>{const r=document.querySelector('[data-spectrogram-overlay]').getBoundingClientRect(); return {x:r.x,y:r.y,width:r.width,height:r.height}})()`)
   const event = (type,x,y,extra={}) => win.webContents.sendInputEvent({type,x:Math.round(rect.x+x),y:Math.round(rect.y+y),...extra})
   event('mouseMove',60,60); event('mouseDown',60,60,{button:'left',clickCount:1}); await pause(35)
   event('mouseMove',200,140,{button:'left'}); await pause(35); event('mouseUp',200,140,{button:'left',clickCount:1}); await pause(80)
+  await waitFor('window.fftRange?.start === 60 * 512 && window.fftRange?.length === 140 * 512')
   const selected = await js('window.store.getState().selection')
   assert.equal(selected.sample1,60*512); assert.equal(selected.sample2,200*512)
   assert.notEqual(selected.frequency1, selected.frequency2)
   const fftUpdates = await js('window.fftUpdates')
-  event('mouseWheel',150,110,{deltaY:-30,deltaX:0,canScroll:true,modifiers:['control']}); await pause(120)
+  // Offscreen windows may not own OS wheel focus. Exercise Chromium's wheel dispatch on the real plot.
+  await js(`(() => {
+    const overlay=document.querySelector('[data-spectrogram-overlay]')
+    const r=overlay.getBoundingClientRect()
+    overlay.dispatchEvent(new WheelEvent('wheel',{clientX:r.x+150,clientY:r.y+110,
+      deltaY:30,ctrlKey:true,bubbles:true,cancelable:true}))
+  })()`)
+  await waitFor('window.store.getState().zoomLevel !== 1')
   assert.deepEqual(await js('window.store.getState().selection'), selected)
   assert.notEqual(await js('window.store.getState().zoomLevel'),1)
-  win.setSize(1100,700); await pause(160)
+  win.setSize(1100,700)
+  await waitFor('innerWidth === 1100 && window.store.getState().viewWidth < 900')
   assert.equal(await js('window.fftUpdates'), fftUpdates, 'Viewport changes must not rerun selection FFTs')
   assert.deepEqual(await js('window.store.getState().selection'), selected)
   await js(`window.gl=document.querySelector('[data-spectrogram-overlay]').parentElement.querySelector('canvas').getContext('webgl2');window.lose=gl.getExtension('WEBGL_lose_context'); if(lose)lose.loseContext()`)
   await pause(150)
   assert.equal(await js('!!window.lose'), true, 'This smoke test requires WebGL context-loss support')
   if (await js('!!window.lose')) {
-    assert.equal(await js(`document.getElementById('root').textContent.includes('graphics context was lost')`), true)
+    await waitFor(`document.getElementById('root').textContent.includes('graphics context was lost')`)
     await js('window.lose.restoreContext()');
-    for (let i=0;i<30 && await js(`document.getElementById('root').textContent.includes('graphics context was lost')`);i++) await pause(100)
+    await waitFor(`!document.getElementById('root').textContent.includes('graphics context was lost')`)
     assert.equal(await js(`document.getElementById('root').textContent.includes('graphics context was lost')`), false)
   }
   const clickText = async text => { await js(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent===${JSON.stringify(text)}).click()`); await pause(120) }
@@ -126,6 +143,7 @@ app.whenReady().then(async () => {
   await js(`document.querySelector('[aria-label="Sample rate (Hz)"]').blur()`)
   assert.equal(await js('window.store.getState().sampleRate'), 1000000)
   await clickText('Find transmissions')
+  await waitFor('!!window.lastDetectionRequest')
   assert.equal(await js('window.lastDetectionRequest.config.minimumPowerDb'), -100)
   assert.equal(await js('window.lastDetectionRequest.config.bandwidthMode'), 'occupied')
   await js(`(()=>{const input=document.querySelector('[aria-label="Bandwidth measurement"]');input.value='threshold';input.dispatchEvent(new Event('change',{bubbles:true}))})()`)
@@ -186,7 +204,7 @@ app.whenReady().then(async () => {
   // Keep detection open during successive opens: sibling keys must not collide.
   for (const id of ['smoke-B', 'smoke-C', 'smoke-D']) {
     await js(`window.store.getState().setFileInfo({recordingId:'${id}',path:'/${id}.cf32',sampleRate:1000000,totalSamples:2000000,fileSize:16000000,format:'cf32'})`)
-    await pause(150)
+    await waitFor(`window.store.getState().fileInfo.recordingId === '${id}' && !!window.store.getState().eventProject`)
     assert.equal(await js(`document.querySelectorAll('[aria-label="Sample rate (Hz)"]').length`), 1, 'Opening another file must leave exactly one controls panel')
     assert.equal(await js(`document.querySelectorAll('[aria-label="Detection and review"]').length`), 1)
   }
@@ -221,7 +239,7 @@ app.whenReady().then(async () => {
   assert.doesNotMatch(await js('document.body.innerText'), /Classifier|Extract Features|Load Existing Model/)
   await js(`window.store.setState({detectionConfig:{...window.store.getState().detectionConfig,fftSize:1024}})`)
   await clickText('Absolute power')
-  await pause(200)
+  await waitFor(`document.querySelector('[aria-label="Absolute power trace"]') !== null && window.lastFFTRequest?.fftSize === 1024`)
   assert.equal(await js(`document.querySelector('[aria-label="Absolute power trace"]')!==null`), true)
   assert.equal(await js('window.lastFFTRequest.fftSize'), 1024, 'Power trace must use the detector FFT size')
   assert.equal(await js('window.lastFFTRequest.stride'), 256, 'Power trace must align with the spectrogram time axis')
