@@ -10,7 +10,7 @@ for arg in "$@"; do
       echo 'Usage: ./install.sh [--install-deps]'
       echo 'Checks prerequisites, runs npm ci, builds native DSP for Electron, builds the app, and opens a test recording.'
       echo '--install-deps installs system libraries via Homebrew (macOS) or apt (Debian/Ubuntu).'
-      echo 'Install Node.js 20+, npm, and Git first. macOS also needs Xcode command-line tools and Homebrew.'
+      echo 'Install Node.js 24+, npm, and Git first. macOS also needs Xcode command-line tools and Homebrew.'
       exit 0 ;;
     *) echo "Unknown option: $arg" >&2; exit 2 ;;
   esac
